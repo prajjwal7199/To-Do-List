@@ -223,36 +223,100 @@ const tasksSlice = createSlice({
     },
     // Copy tasks from the bucket (tasks with no date) into a given date.
     // Avoid creating duplicate tasks for the same title+date.
-    copyBucketToDate(state, action: PayloadAction<{ date: string }>) {
-      const { date } = action.payload;
+    copyBucketToDate(
+      state,
+      action: PayloadAction<{ date: string; taskIds?: string[] }>,
+    ) {
+      const { date, taskIds } = action.payload;
       // bucket tasks are those without a date and not marked as backlog
-      const bucket = state.items.filter((t) => !t.date && !t.backlog);
+      const bucket = state.items.filter(
+        (t) =>
+          !t.date &&
+          !t.backlog &&
+          (!taskIds || taskIds.includes(t.id)),
+      );
+      const importedTitles = new Set(
+        state.items
+          .filter((t) => t.date === date)
+          .map((t) => t.title.trim().toLowerCase()),
+      );
       for (const b of bucket) {
         // skip if this bucket task has an explicit exclusion for this date
         if (b.excludedDates && b.excludedDates.includes(date)) continue;
-        // avoid creating duplicate tasks for the same date/title or if an existing copy of this origin exists
-        const exists = state.items.some(
-          (t) =>
-            t.date === date && (t.title === b.title || t.originId === b.id),
+        const titleKey = b.title.trim().toLowerCase();
+        const alreadyImported = state.items.some(
+          (t) => t.date === date && t.originId === b.id,
         );
-        if (!exists) {
-          state.items.push({
-            id: nanoid(),
-            title: b.title,
-            description: b.description,
-            completed: false,
-            subtasks: b.subtasks
-              ? b.subtasks.map((s) => ({
-                  ...s,
-                  id: nanoid(),
-                  completed: false,
-                }))
-              : [],
-            date,
-            createdAt: new Date().toISOString(),
-            originId: b.id,
-          });
-        }
+        if (alreadyImported || importedTitles.has(titleKey)) continue;
+        state.items.push({
+          id: nanoid(),
+          title: b.title,
+          description: b.description,
+          completed: false,
+          subtasks: b.subtasks
+            ? b.subtasks.map((s) => ({
+                ...s,
+                id: nanoid(),
+                completed: false,
+              }))
+            : [],
+          date,
+          createdAt: new Date().toISOString(),
+          originId: b.id,
+          category: b.category,
+          priority: b.priority,
+          tags: b.tags ? [...b.tags] : [],
+          estimatedDuration: b.estimatedDuration,
+          notes: b.notes,
+        });
+        importedTitles.add(titleKey);
+      }
+    },
+    importIncompleteTasks(
+      state,
+      action: PayloadAction<{ date: string; fromDate: string }>,
+    ) {
+      const { date, fromDate } = action.payload;
+      const importedTitles = new Set(
+        state.items
+          .filter((t) => t.date === date)
+          .map((t) => t.title.trim().toLowerCase()),
+      );
+      const incompleteTasks = state.items.filter(
+        (t) =>
+          t.date &&
+          t.date >= fromDate &&
+          t.date < date &&
+          !t.completed &&
+          !t.backlog,
+      );
+      for (const source of incompleteTasks) {
+        const titleKey = source.title.trim().toLowerCase();
+        if (importedTitles.has(titleKey)) continue;
+        state.items.push({
+          id: nanoid(),
+          title: source.title,
+          description: source.description,
+          completed: false,
+          subtasks: source.subtasks
+            ? source.subtasks.map((subtask) => ({ ...subtask, id: nanoid() }))
+            : [],
+          dependsOn: undefined,
+          availableAt: undefined,
+          date,
+          createdAt: new Date().toISOString(),
+          category: source.category,
+          priority: source.priority,
+          tags: source.tags ? [...source.tags] : [],
+          estimatedDuration: source.estimatedDuration,
+          notes: source.notes,
+          attachments: source.attachments
+            ? source.attachments.map((attachment) => ({ ...attachment }))
+            : [],
+          urgent: source.urgent,
+          important: source.important,
+        });
+        importedTitles.add(titleKey);
       }
     },
     // Bulk add tasks (useful for copies)
@@ -264,8 +328,13 @@ const tasksSlice = createSlice({
       const { id, date } = action.payload;
       const src = state.items.find((t) => t.id === id);
       if (!src) return;
+      if (src.excludedDates?.includes(date)) return;
+      const titleKey = src.title.trim().toLowerCase();
       const exists = state.items.some(
-        (t) => t.date === date && t.title === src.title,
+        (t) =>
+          t.date === date &&
+          (t.title.trim().toLowerCase() === titleKey ||
+            t.originId === src.id),
       );
       if (exists) return;
       state.items.push({
@@ -281,6 +350,16 @@ const tasksSlice = createSlice({
         availableAt: undefined,
         date,
         createdAt: new Date().toISOString(),
+        // preserve category and important metadata from source
+        originId: src.id,
+        category: src.category,
+        priority: src.priority,
+        tags: src.tags ? [...src.tags] : [],
+        estimatedDuration: src.estimatedDuration,
+        notes: src.notes,
+        attachments: src.attachments ? src.attachments.map((a) => ({ ...a })) : [],
+        urgent: src.urgent,
+        important: src.important,
       });
     },
     addSubtask(
@@ -655,6 +734,7 @@ export const {
   toggleComplete,
   assignDate,
   copyBucketToDate,
+  importIncompleteTasks,
   bulkAdd,
   copyTaskToDate,
   addSubtask,

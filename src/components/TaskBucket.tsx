@@ -1,5 +1,14 @@
 import React, { useState } from "react";
-import { Box, Typography, TextField, IconButton, Tooltip } from "@mui/material";
+import {
+  Box,
+  Button,
+  Typography,
+  TextField,
+  FormControl,
+  InputLabel,
+  Select,
+  MenuItem,
+} from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
 import { useSelector, useDispatch } from "react-redux";
 import type { RootState } from "../redux/store";
@@ -23,14 +32,17 @@ export default function TaskBucket() {
     ? (rawTasks as any[])
     : Object.values(rawTasks as Record<string, any>);
   const dispatch = useDispatch();
-  const unassigned = tasks.filter((t) => !t.date && !t.backlog);
+  const unassigned = tasks.filter((t) => !t.date && !t.backlog && !t.dependsOn);
 
   const [title, setTitle] = useState("");
   const [desc, setDesc] = useState("");
+  const categories = useSelector((s: any) => s.tasks.categories as { id: string; name: string }[]);
+  const defCat = categories?.find((c) => c.name.toLowerCase() === "personal")?.id || categories?.[0]?.id;
+  const [category, setCategory] = useState<string | undefined>(defCat);
 
   function handleAdd() {
     if (!title.trim()) return;
-    dispatch(addTask({ title: title.trim(), description: desc.trim() }));
+    dispatch(addTask({ title: title.trim(), description: desc.trim(), category }));
     setTitle("");
     setDesc("");
   }
@@ -52,35 +64,63 @@ export default function TaskBucket() {
   return (
     <Box>
       <Typography variant="h6" sx={{ mb: 1, color: "text.primary" }}>
-        Task Bucket (Global)
+        Global Task Bucket
       </Typography>
       <Typography
-        variant="caption"
+        variant="body2"
         color="text.secondary"
-        sx={{ display: "block", mb: 1 }}
+        sx={{ display: "block", mb: 2 }}
       >
-        These tasks are global and will be added to each new day automatically.
+        Keep reusable tasks here. They stay independent until you import them
+        into a day from the Tasks tab.
       </Typography>
 
-      <Box sx={{ display: "flex", gap: 1, mb: 1, alignItems: "center" }}>
+      <Box
+        sx={{
+          display: "flex",
+          flexWrap: "wrap",
+          gap: 1,
+          mb: 1,
+          alignItems: "center",
+          p: 1.5,
+          borderRadius: 3,
+          background:
+            "linear-gradient(115deg, rgba(123,97,255,0.12), rgba(0,212,255,0.08))",
+          border: "1px solid",
+          borderColor: "divider",
+        }}
+      >
         <TextField
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && handleAdd()}
           size="small"
-          placeholder="New bucket task"
+          placeholder="Add a reusable task..."
           fullWidth
-          sx={{ bgcolor: "rgba(255,255,255,0.02)", borderRadius: 1 }}
+          sx={{
+            flex: "1 1 220px",
+            bgcolor: "background.paper",
+            borderRadius: 2,
+          }}
         />
-        <Tooltip title="Add bucket task">
-          <IconButton
-            color="primary"
-            onClick={handleAdd}
-            aria-label="add bucket task"
-          >
-            <AddIcon />
-          </IconButton>
-        </Tooltip>
+        <FormControl size="small" sx={{ minWidth: 150 }}>
+          <InputLabel id="bucket-new-cat">Category</InputLabel>
+          <Select labelId="bucket-new-cat" value={category} label="Category" onChange={(e) => setCategory(e.target.value as string)}>
+            {(categories || []).map((c) => (
+              <MenuItem key={c.id} value={c.id}>
+                {c.name}
+              </MenuItem>
+            ))}
+          </Select>
+        </FormControl>
+        <Button
+          variant="contained"
+          onClick={handleAdd}
+          startIcon={<AddIcon />}
+          sx={{ borderRadius: 2.5, fontWeight: 700, textTransform: "none" }}
+        >
+          Add to bucket
+        </Button>
       </Box>
       <TextField
         value={desc}
@@ -88,11 +128,23 @@ export default function TaskBucket() {
         size="small"
         placeholder="Description (optional)"
         fullWidth
-        sx={{ mb: 1, bgcolor: "rgba(255,255,255,0.02)", borderRadius: 1 }}
+        sx={{ mb: 2, bgcolor: "background.paper", borderRadius: 2 }}
       />
 
       {unassigned.length === 0 ? (
-        <Typography color="text.secondary">No bucket tasks</Typography>
+        <Typography
+          color="text.secondary"
+          sx={{
+            p: 3,
+            textAlign: "center",
+            border: "1px dashed",
+            borderColor: "divider",
+            borderRadius: 3,
+          }}
+        >
+          Your bucket is empty. Add a reusable task above, then import it into
+          any day when you need it.
+        </Typography>
       ) : (
         <TaskList
           tasks={unassigned}

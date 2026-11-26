@@ -57,6 +57,9 @@ export async function startSync(store: Store) {
 
     // Track last server payload to avoid read/write loops
     let lastServerPayload = "";
+    // Track time (ms) of last local mutation so we can prefer local
+    // deletes/edits over older server snapshots.
+    let lastLocalUpdate = 0;
 
     // Listen for remote changes and update Redux only when remote differs
     onSnapshot(docRef, (snapshot) => {
@@ -70,31 +73,61 @@ export async function startSync(store: Store) {
         : [];
       const productivityPayload = data.productivity || {};
 
-      const serverPayload = {
-        tasks: tasksPayload,
-        productivity: productivityPayload,
-      };
-      const serverStr = JSON.stringify(serverPayload);
-
-      // if server payload equals last known server payload, no-op
-      if (serverStr === lastServerPayload) return;
-      lastServerPayload = serverStr;
-
-      // Only update Redux if local state differs from server
+      // Merge server tasks with local tasks by id to avoid accidental
+      // overwrites where the server payload may be missing recently
+      // created local tasks (e.g. multi-tab races or transient writes).
       try {
         const state = store.getState() as any;
+        const localTasks: any[] = state.tasks?.items || [];
+
+        // Track local mutation time to prefer recent local deletes/edits
+        // over slightly older server snapshots coming in via onSnapshot.
+        // `lastLocalUpdate` is updated below in the store subscriber.
+        // When a server task is not present locally but was created before
+        // our last local update, treat it as deleted locally and ignore it.
+        const map = new Map<string, any>();
+        for (const s of (tasksPayload as any[])) {
+          if (!s || !s.id) continue;
+          // if server-only task (not present locally) and it's older than
+          // our last local update, skip it to avoid resurrecting deleted tasks
+          const locallyPresent = localTasks.some((t) => t && t.id === s.id);
+          if (!locallyPresent && lastLocalUpdate && s.createdAt) {
+            const createdMs = Date.parse(s.createdAt);
+            if (!isNaN(createdMs) && createdMs < lastLocalUpdate) {
+              continue;
+            }
+          }
+          map.set(s.id, s);
+        }
+        // overlay local items so local wins
+        for (const t of localTasks) if (t && t.id) map.set(t.id, t);
+
+        const mergedTasks = Array.from(map.values());
+
+        const mergedPayload = {
+          tasks: mergedTasks,
+          productivity: productivityPayload,
+        };
+
+        const mergedStr = JSON.stringify(mergedPayload);
+
+        // if merged payload equals last known server payload, no-op
+        if (mergedStr === lastServerPayload) return;
+        lastServerPayload = mergedStr;
+
+        // Only update Redux if local state differs from merged server+local
         const localPayload = {
-          tasks: state.tasks?.items || [],
+          tasks: localTasks,
           productivity: state.productivity || {},
         };
         const localStr = JSON.stringify(localPayload);
-        if (localStr !== serverStr) {
-          store.dispatch(setAll(tasksPayload));
+        if (localStr !== mergedStr) {
+          store.dispatch(setAll(mergedTasks));
           store.dispatch(setAllProductivity(productivityPayload));
         }
       } catch (e) {
         // eslint-disable-next-line no-console
-        console.error("Error comparing local and server state", e);
+        console.error("Error merging local and server state", e);
       }
     });
 
@@ -128,6 +161,9 @@ export async function startSync(store: Store) {
           productivity: state.productivity || {},
         };
         const payloadStr = JSON.stringify(payload);
+        // record this local change time so server snapshots older than
+        // this will not resurrect tasks we've deleted locally
+        lastLocalUpdate = Date.now();
         if (payloadStr === lastServerPayload) return;
         scheduleWrite(payload, payloadStr);
       } catch (e) {

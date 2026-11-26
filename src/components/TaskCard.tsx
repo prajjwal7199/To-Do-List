@@ -15,6 +15,9 @@ import {
   DialogActions,
   Button,
   Collapse,
+  Menu,
+  ListItemIcon,
+  ListItemText,
   Select,
   MenuItem,
   FormControl,
@@ -32,6 +35,7 @@ import UndoIcon from "@mui/icons-material/Undo";
 import LinkIcon from "@mui/icons-material/Link";
 import LinkOffIcon from "@mui/icons-material/LinkOff";
 import AccessTimeIcon from "@mui/icons-material/AccessTime";
+import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import ExpandLessIcon from "@mui/icons-material/ExpandLess";
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
@@ -41,6 +45,7 @@ import LocalCafeIcon from '@mui/icons-material/LocalCafe';
 import FitnessCenterIcon from '@mui/icons-material/FitnessCenter';
 import CodeIcon from '@mui/icons-material/Code';
 import ShoppingCartIcon from '@mui/icons-material/ShoppingCart';
+import DoneIcon from '@mui/icons-material/Done';
 import { motion } from "framer-motion";
 import type { Task } from "../types";
 import { useDispatch, useSelector } from "react-redux";
@@ -54,9 +59,13 @@ import {
   setReminder,
   clearReminder,
   editTask,
+  deleteTask,
   assignDate,
   markUndoneWithReason,
+  copyTaskToDate,
 } from "../redux/slices/tasksSlice";
+import { DatePicker } from "@mui/x-date-pickers/DatePicker";
+import { format } from "date-fns";
 
 type Props = {
   task: Task;
@@ -101,6 +110,22 @@ export default function TaskCard({
     (s: RootState) => (s.tasks as any)?.categories || [],
   );
 
+  // category menu state
+  const [catAnchorEl, setCatAnchorEl] = React.useState<null | HTMLElement>(null);
+  const openCatMenu = (e: React.MouseEvent<HTMLElement>) => {
+    e.stopPropagation();
+    setCatAnchorEl(e.currentTarget);
+  };
+  const closeCatMenu = () => setCatAnchorEl(null);
+  function handleSelectCategory(catId: string) {
+    try {
+      dispatch(editTask({ id: task.id, changes: { category: catId || undefined } }));
+      setSnackMsg(catId ? `Category set to "${getCategoryName(catId)}"` : "Category cleared");
+      setSnackOpen(true);
+    } catch (e) {}
+    closeCatMenu();
+  }
+
   //Find category name from ID
   const getCategoryName = (categoryId: string) => {
     if (!categoryId) return "Uncategorized";
@@ -130,6 +155,8 @@ export default function TaskCard({
   const [undoneReasonInput, setUndoneReasonInput] = React.useState("");
   const [remOpen, setRemOpen] = React.useState(false);
   const [remValue, setRemValue] = React.useState("");
+  const [copyOpen, setCopyOpen] = React.useState(false);
+  const [copyDate, setCopyDate] = React.useState<Date | null>(new Date());
 
   //Edit dialog state
   const [editOpen, setEditOpen] = React.useState(false);
@@ -394,6 +421,13 @@ export default function TaskCard({
           setSnackOpen(true);
         } catch (e) {}
         try {
+          // play sound and show notification for reminders as well
+          try {
+            speakUnlock(task.title);
+            showUnlockNotification(task.title);
+          } catch (e) {}
+        } catch (e) {}
+        try {
           // clear the reminder so it doesn't fire again
           dispatch(clearReminder(task.id));
         } catch (e) {}
@@ -553,14 +587,19 @@ export default function TaskCard({
                 </Box>
               )}
               {task.category && (
-                <Box sx={{
-                  px:1,
-                  py: 0.25,
-                  borderRadius: 1,
-                  fontSize: "0.7rem",
-                  bgcolor: "rgba(59, 130, 246, 0.2)",
-                  color: "#3b82f6",
-                }}
+                <Box
+                  onClick={(e) => openCatMenu(e)}
+                  sx={{
+                    px:1,
+                    py: 0.25,
+                    borderRadius: 1,
+                    fontSize: "0.7rem",
+                    bgcolor: "rgba(59, 130, 246, 0.2)",
+                    color: "#3b82f6",
+                    cursor: 'pointer',
+                    userSelect: 'none'
+                  }}
+                  aria-haspopup="true"
                 >
                   {getCategoryName(task.category)}
                 </Box>
@@ -592,6 +631,12 @@ export default function TaskCard({
                 </Typography>
               ) : null}
             </div>
+            
+            <Tooltip title="Copy to date">
+              <IconButton size="small" onClick={() => setCopyOpen(true)} aria-label={`Copy ${task.title} to date`}>
+                <ContentCopyIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
             <Tooltip title={expanded ? "Show less" : "Show more options"}>
               <IconButton
                 size="small"
@@ -619,6 +664,7 @@ export default function TaskCard({
                 </IconButton>
               </Tooltip>
             ) : null}
+            
             <Tooltip
               title={
                 task.reminderAt
@@ -672,7 +718,12 @@ export default function TaskCard({
               <EditIcon />
             </IconButton>
             {/* move up/down removed — ordering handled via drag-and-drop */}
-            <IconButton size="small" onClick={() => onDelete(task.id)}>
+            <IconButton size="small" onClick={() => {
+              try {
+                if (onDelete) onDelete(task.id);
+                else dispatch(deleteTask(task.id));
+              } catch (e) {}
+            }}>
               <DeleteIcon />
             </IconButton>
             <Tooltip title="Move to backlog">
@@ -794,6 +845,39 @@ export default function TaskCard({
               <Button onClick={() => setRemOpen(false)}>Cancel</Button>
               <Button onClick={handleSaveReminder} variant="contained">
                 Save
+              </Button>
+            </DialogActions>
+          </Dialog>
+
+          {/* Copy to date dialog */}
+          <Dialog open={copyOpen} onClose={() => setCopyOpen(false)}>
+            <DialogTitle>Copy task to date</DialogTitle>
+            <DialogContent>
+              <Box sx={{ mt: 1 }}>
+                <DatePicker
+                  label="Target date"
+                  value={copyDate}
+                  onChange={(d: any) => setCopyDate(d)}
+                  slotProps={{ textField: { fullWidth: true } }}
+                />
+              </Box>
+            </DialogContent>
+            <DialogActions>
+              <Button onClick={() => setCopyOpen(false)}>Cancel</Button>
+              <Button
+                onClick={() => {
+                  if (!copyDate) return;
+                  try {
+                    const dateStr = format(copyDate, "yyyy-MM-dd");
+                    dispatch(copyTaskToDate({ id: task.id, date: dateStr }));
+                    setCopyOpen(false);
+                    setSnackMsg(`Task copied to ${dateStr}`);
+                    setSnackOpen(true);
+                  } catch (e) {}
+                }}
+                variant="contained"
+              >
+                Copy
               </Button>
             </DialogActions>
           </Dialog>
@@ -990,7 +1074,12 @@ export default function TaskCard({
                       </IconButton>
                       <IconButton
                         size="small"
-                        onClick={() => onDelete(d.id)}
+                        onClick={() => {
+                          try {
+                            if (onDelete) onDelete(d.id);
+                            else dispatch(deleteTask(d.id));
+                          } catch (e) {}
+                        }}
                         aria-label={`Delete ${d.title}`}
                       >
                         <DeleteIcon fontSize="small" />
@@ -1073,6 +1162,41 @@ export default function TaskCard({
            ) : null}
         </Card>
       </motion.div>
+      <Menu
+        anchorEl={catAnchorEl}
+        open={Boolean(catAnchorEl)}
+        onClose={closeCatMenu}
+        anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
+        transformOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+        PaperProps={{ sx: { p: 0.5, minWidth: 160 } }}
+      >
+        <MenuItem
+          onClick={(e) => {
+            e.stopPropagation();
+            handleSelectCategory("");
+          }}
+        >
+          <ListItemIcon sx={{ minWidth: 28 }}>
+            {!task.category ? <DoneIcon fontSize="small" /> : <Box sx={{ width: 18 }} />}
+          </ListItemIcon>
+          <ListItemText primary="None" />
+        </MenuItem>
+        {categories.map((cat: any) => (
+          <MenuItem
+            key={cat.id}
+            onClick={(e) => {
+              e.stopPropagation();
+              handleSelectCategory(cat.id);
+            }}
+          >
+            <ListItemIcon sx={{ minWidth: 28 }}>
+              {task.category === cat.id ? <DoneIcon fontSize="small" /> : <Box sx={{ width: 18 }} />}
+            </ListItemIcon>
+            <Box sx={{ width: 14, height: 14, borderRadius: 1, bgcolor: cat.color || '#ddd', mr: 1, border: '1px solid rgba(0,0,0,0.08)' }} />
+            <ListItemText primary={cat.name} />
+          </MenuItem>
+        ))}
+      </Menu>
       {/* Dependent edit dialog */}
       <Dialog open={depEditOpen} onClose={() => setDepEditOpen(false)}>
         <DialogTitle>Edit dependent task</DialogTitle>

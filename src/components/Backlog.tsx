@@ -10,6 +10,10 @@ import {
   DialogContent,
   DialogActions,
   Button,
+  FormControl,
+  InputLabel,
+  Select,
+  MenuItem,
 } from "@mui/material";
 import { DatePicker } from "@mui/x-date-pickers/DatePicker";
 import { format } from "date-fns";
@@ -36,6 +40,9 @@ export default function Backlog() {
 
   const [title, setTitle] = useState("");
   const [desc, setDesc] = useState("");
+  const categories = useSelector((s: any) => s.tasks.categories as { id: string; name: string }[]);
+  const defCat = categories?.find((c) => c.name.toLowerCase() === "personal")?.id || categories?.[0]?.id;
+  const [category, setCategory] = useState<string | undefined>(defCat);
 
   // dialog to pick date when adding backlog item to a date
   const [pickOpen, setPickOpen] = useState(false);
@@ -45,7 +52,7 @@ export default function Backlog() {
   function handleAdd() {
     if (!title.trim()) return;
     dispatch(
-      addTask({ title: title.trim(), description: desc.trim(), backlog: true }),
+      addTask({ title: title.trim(), description: desc.trim(), backlog: true, category }),
     );
     // mark last added as backlog - simple strategy: find newest without date
     setTitle("");
@@ -84,7 +91,16 @@ export default function Backlog() {
 
   return (
     <Box>
-
+      <Typography variant="h6" sx={{ mb: 1, color: "text.primary" }}>
+        Backlog
+      </Typography>
+      <Typography
+        variant="caption"
+        color="text.secondary"
+        sx={{ display: "block", mb: 1 }}
+      >
+        Long-term tasks. Use "+" to schedule them into any date later.
+      </Typography>
       <Box sx={{ display: "flex", gap: 1, mb: 1, alignItems: "center" }}>
         <TextField
           value={title}
@@ -95,6 +111,21 @@ export default function Backlog() {
           fullWidth
           sx={{ bgcolor: "rgba(255,255,255,0.02)", borderRadius: 1 }}
         />
+        <FormControl size="small" sx={{ minWidth: 140 }}>
+          <InputLabel id="backlog-new-cat">Category</InputLabel>
+          <Select
+            labelId="backlog-new-cat"
+            value={category}
+            label="Category"
+            onChange={(e) => setCategory(e.target.value as string)}
+          >
+            {(categories || []).map((c) => (
+              <MenuItem key={c.id} value={c.id}>
+                {c.name}
+              </MenuItem>
+            ))}
+          </Select>
+        </FormControl>
         <Tooltip title="Add backlog task">
           <IconButton
             color="primary"

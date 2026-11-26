@@ -15,10 +15,16 @@ import {
   Tab,
   InputBase,
   ThemeProvider,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  Fab,
+  Tooltip,
 } from "@mui/material";
 import { useDispatch, useSelector } from "react-redux";
-import { copyBucketToDate, processRecurring, unlockTask } from "./redux/slices/tasksSlice";
+import { processRecurring, unlockTask } from "./redux/slices/tasksSlice";
 import MenuIcon from "@mui/icons-material/Menu";
+import Inventory2OutlinedIcon from "@mui/icons-material/Inventory2Outlined";
 import AuthButton from "./components/AuthButton";
 import SearchIcon from "@mui/icons-material/Search";
 import { motion, AnimatePresence } from "framer-motion";
@@ -35,7 +41,7 @@ import CalendarView from "./components/CalendarView";
 import AnalyticsDashboard from "./components/AnalyticsDashboard";
 import EisenhowerMatrix from "./components/EisenhowerMatrix";
 import CategoryManager from "./components/CategoryManager";
-import { format } from "date-fns";
+import { format, parseISO } from "date-fns";
 import { getTheme } from "./theme";
 
 export default function App() {
@@ -48,18 +54,17 @@ export default function App() {
     | "history"
     | "schedule"
     | "backlog"
-    | "recommended"
     | "calendar"
     | "analytics"
     | "matrix"
     | "categories"
   >("tasks");
+  const [bucketOpen, setBucketOpen] = useState(false);
   const onToggleTheme = () => setDark((d) => !d);
   const [search, setSearch] = useState("");
   // Create theme based on dark state
   const theme = useMemo(() => getTheme(dark ? "dark" : "light"), [dark]);
 
-  // Rollover: if there are no tasks for today, copy bucket tasks into today's date once on load. const rawTasks = useSelector((s: any) => s.tasks?.items ?? []) as unknown;
   const rawTasks = useSelector((s: any) => s.tasks?.items ?? []) as unknown;
   const tasks: any[] = Array.isArray(rawTasks)
     ? (rawTasks as any[])
@@ -69,10 +74,7 @@ export default function App() {
     return () => unsub();
   }, []);
   React.useEffect(() => {
-    const today = format(new Date(), "yyyy-MM-dd");
-    const hasToday = tasks.some((t) => t.date === today);
-    if (!hasToday) dispatch(copyBucketToDate({ date: today }));
-    // Process recurring tasks daily
+    // Process recurring tasks as task data changes.
     dispatch(processRecurring());
   }, [dispatch, tasks]);
 
@@ -231,11 +233,6 @@ export default function App() {
                   value="tasks" label="Tasks" aria-controls="panel-tasks"
                   />
                   <Tab
-                    value="recommended"
-                    label="Recommended"
-                    aria-controls="panel-recommended"
-                  />
-                  <Tab
                     value="calendar"
                     label="Calendar"
                     aria-controls="panel-calendar"
@@ -299,30 +296,16 @@ export default function App() {
                         >
                           <Typography variant="h6" component="h2">
                             {view === "tasks"
-                              ? `Tasks for ${date}`
-                              : view === "recommended"
-                                ? "Recommended tasks"
-                                : view === "calendar"
-                                  ? "Calendar"
-                                  : view === "matrix"
-                                    ? "Eisenhower Matrix"
-                                    : view === "analytics"
-                                      ? "Analytics"
-                                      : view === "schedule"
-                                        ? "Schedule"
-                                        : view === "history"
-                                          ? "History"
-                                          : view === "categories"
-                                            ? "Categories"
-                                            : "Backlog"}
+                                ? `Tasks for ${format(parseISO(date), "PPP")}`
+                                          : view === "history"
+                                            ? "History"
+                                              : ""}
                           </Typography>
                         </Box>
                         {view === "tasks" ? (
-                          <DateTaskList date={date} search={search} />
-                        ) : view === "recommended" ? (
-                          <TaskBucket />
+                          <DateTaskList date={date} search={search} onDateChange={(d: string) => setDate(d)} />
                         ) : view === "calendar" ? (
-                          <CalendarView />
+                          <CalendarView onDateChange={(d: string) => setDate(d)} />
                         ) : view === "matrix" ? (
                           <EisenhowerMatrix />
                         ) : view === "analytics" ? (
@@ -358,6 +341,68 @@ export default function App() {
               </Box>
             </Paper>
           </Container>
+          <Tooltip title="Open your global task bucket" placement="left">
+            <Fab
+              variant="extended"
+              color="secondary"
+              aria-label="open task bucket"
+              onClick={() => setBucketOpen(true)}
+              sx={{
+                position: "fixed",
+                right: { xs: 16, sm: 28 },
+                bottom: { xs: 16, sm: 28 },
+                zIndex: (t) => t.zIndex.modal - 1,
+                borderRadius: 4,
+                px: 2.25,
+                fontWeight: 800,
+                textTransform: "none",
+                boxShadow: "0 12px 32px rgba(0, 212, 255, 0.3)",
+                transition: "transform 180ms ease, box-shadow 180ms ease",
+                "&:hover": {
+                  transform: "translateY(-3px) scale(1.02)",
+                  boxShadow: "0 16px 38px rgba(0, 212, 255, 0.4)",
+                },
+              }}
+            >
+              <Inventory2OutlinedIcon sx={{ mr: 1 }} />
+              Task Bucket
+            </Fab>
+          </Tooltip>
+          <Dialog
+            open={bucketOpen}
+            onClose={() => setBucketOpen(false)}
+            fullWidth
+            maxWidth="md"
+            PaperProps={{
+              sx: {
+                borderRadius: { xs: 3, sm: 5 },
+                maxHeight: "90vh",
+              },
+            }}
+          >
+            <DialogTitle
+              sx={{
+                pb: 1,
+                background:
+                  "linear-gradient(110deg, rgba(123,97,255,0.12), rgba(0,212,255,0.1))",
+                fontWeight: 800,
+              }}
+            >
+              Your global task bucket
+              <Typography
+                component="p"
+                variant="body2"
+                color="text.secondary"
+                sx={{ mt: 0.5, mb: 0 }}
+              >
+                Save reusable tasks here, then import them into any day when
+                you are ready.
+              </Typography>
+            </DialogTitle>
+            <DialogContent dividers sx={{ p: { xs: 2, sm: 3 } }}>
+              <TaskBucket />
+            </DialogContent>
+          </Dialog>
         </Box>
       </LocalizationProvider>
     </ThemeProvider>

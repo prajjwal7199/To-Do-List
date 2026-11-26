@@ -42,8 +42,7 @@ export default function HistoryView() {
     return (
       <Box sx={{ p: 2 }}>
         <Typography color="text.secondary">
-          No history yet — bucket tasks will be copied into dates as time
-          passes.
+          Your dated tasks will appear here as you add or import them.
         </Typography>
       </Box>
     );

@@ -17,7 +17,9 @@ import {
 } from "date-fns";
 import { assignDate } from "../redux/slices/tasksSlice";
 
-export default function CalendarView() {
+type Props = { onDateChange?: (d: string) => void };
+
+export default function CalendarView({ onDateChange }: Props) {
   const tasks = useSelector((s: RootState) => (s.tasks as any).items as Task[]);
   const dispatch = useDispatch();
   const [currentMonth, setCurrentMonth] = useState(new Date());
@@ -39,7 +41,11 @@ export default function CalendarView() {
 
   const handleDateClick = (date: Date | null) => {
     if (!date) return;
-    setSelectedDate(format(date, "yyyy-MM-dd"));
+    const str = format(date, "yyyy-MM-dd");
+    setSelectedDate(str);
+    try {
+      if (typeof onDateChange === "function") onDateChange(str);
+    } catch (e) {}
   };
 
   const selectedTasks = selectedDate

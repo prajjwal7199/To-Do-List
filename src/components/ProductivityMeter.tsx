@@ -2,6 +2,7 @@ import React, { useMemo } from "react";
 import { Box, Typography, LinearProgress } from "@mui/material";
 import { useSelector } from "react-redux";
 import { RootState } from "../redux/store";
+import { parseISO, format } from "date-fns";
 
 type Props = { date?: string };
 
@@ -38,7 +39,7 @@ export default function ProductivityMeter({ date }: Props) {
   return (
     <Box>
       <Typography variant="subtitle1" sx={{ color: "text.primary" }}>
-        {date ? "Today's Productivity" : "Overall Productivity"}
+        {date ? `Productivity for ${format(parseISO(date), "PPP")}` : "Overall Productivity"}
       </Typography>
       <Typography variant="h6" sx={{ fontWeight: 700 }}>
         {Math.round(pct * 100)}%

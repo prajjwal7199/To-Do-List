@@ -1,11 +1,38 @@
 import React, { useMemo, useState } from "react";
-import { Box, TextField, IconButton, Typography, Tooltip, Select, MenuItem, FormControl, InputLabel } from "@mui/material";
+import {
+  Alert,
+  Box,
+  Button,
+  Checkbox,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  FormControl,
+  IconButton,
+  InputLabel,
+  List,
+  ListItemButton,
+  ListItemText,
+  Menu,
+  MenuItem,
+  Select,
+  Snackbar,
+  TextField,
+  Tooltip,
+  Typography,
+} from "@mui/material";
 import { DatePicker } from "@mui/x-date-pickers/DatePicker";
 import AddIcon from "@mui/icons-material/Add";
+import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
+import CheckCircleIcon from "@mui/icons-material/CheckCircle";
+import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
+import HistoryIcon from "@mui/icons-material/History";
+import { motion } from "framer-motion";
 import { useSelector, useDispatch } from "react-redux";
-import { RootState } from "../redux/store";
 import {
   addTask,
+  copyBucketToDate,
   deleteTask,
   toggleComplete,
   editTask,
@@ -13,15 +40,25 @@ import {
   toggleSubtask,
   deleteSubtask,
   editSubtask,
-  setOrders,
+  importIncompleteTasks,
 } from "../redux/slices/tasksSlice";
 import TaskList from "./TaskList";
 import { Task } from "../types";
-import { parseISO, format as fmt, isToday, isTomorrow } from "date-fns";
+import {
+  format as fmt,
+  isToday,
+  isTomorrow,
+  parseISO,
+  subDays,
+} from "date-fns";
 
-type Props = { date: string; search?: string };
+type Props = {
+  date: string;
+  search?: string;
+  onDateChange?: (d: string) => void;
+};
 
-export default function DateTaskList({ date, search }: Props) {
+export default function DateTaskList({ date, search, onDateChange }: Props) {
   const rawTasks = useSelector((s: any) => s.tasks?.items ?? []) as unknown;
   const tasks: Task[] = Array.isArray(rawTasks)
     ? (rawTasks as Task[])
@@ -30,7 +67,103 @@ export default function DateTaskList({ date, search }: Props) {
 
   // selected date + view mode (day only / selected+future / +/- neighbors)
   const [selectedDate, setSelectedDate] = useState<Date | null>(date ? parseISO(date) : new Date());
-  const [viewMode, setViewMode] = useState<"day" | "future" | "around">("future");
+  const [viewMode, setViewMode] = useState<"day" | "future" | "around">("day");
+  const [bucketMenuAnchor, setBucketMenuAnchor] =
+    useState<HTMLElement | null>(null);
+  const [incompleteMenuAnchor, setIncompleteMenuAnchor] =
+    useState<HTMLElement | null>(null);
+  const [bucketDialogOpen, setBucketDialogOpen] = useState(false);
+  const [selectedBucketIds, setSelectedBucketIds] = useState<string[]>([]);
+  const [notice, setNotice] = useState("");
+
+  // keep parent `date` in sync when user picks a different date here
+  React.useEffect(() => {
+    if (!date) return;
+    try {
+      const d = parseISO(date);
+      setSelectedDate(d);
+    } catch {}
+  }, [date]);
+
+  const targetDate = selectedDate ? fmt(selectedDate, "yyyy-MM-dd") : date;
+  const bucketTasks = useMemo(
+    () => tasks.filter((task) => !task.date && !task.backlog && !task.dependsOn),
+    [tasks],
+  );
+  const targetTasks = useMemo(
+    () => tasks.filter((task) => task.date === targetDate),
+    [tasks, targetDate],
+  );
+  const isBucketTaskImported = (bucketTask: Task) =>
+    !!bucketTask.excludedDates?.includes(targetDate) ||
+    targetTasks.some(
+      (task) =>
+        task.originId === bucketTask.id ||
+        task.title.trim().toLowerCase() === bucketTask.title.trim().toLowerCase(),
+    );
+  const pendingBucketTasks = bucketTasks.filter(
+    (task) => !isBucketTaskImported(task),
+  );
+
+  function openBucketDialog() {
+    setSelectedBucketIds(pendingBucketTasks.map((task) => task.id));
+    setBucketDialogOpen(true);
+    setBucketMenuAnchor(null);
+  }
+
+  function importBucketTasks(taskIds: string[]) {
+    if (taskIds.length === 0) return;
+    const titles = new Set(
+      targetTasks.map((task) => task.title.trim().toLowerCase()),
+    );
+    let importedCount = 0;
+    for (const id of taskIds) {
+      const task = bucketTasks.find((candidate) => candidate.id === id);
+      if (!task || task.excludedDates?.includes(targetDate)) continue;
+      const key = task.title.trim().toLowerCase();
+      if (titles.has(key)) continue;
+      titles.add(key);
+      importedCount += 1;
+    }
+    dispatch(copyBucketToDate({ date: targetDate, taskIds }));
+    setNotice(
+      importedCount
+        ? `${importedCount} bucket task${importedCount === 1 ? "" : "s"} imported`
+        : "No new bucket tasks to import",
+    );
+  }
+
+  function getIncompleteTasks(fromDate: string) {
+    const existingTitles = new Set(
+      targetTasks.map((task) => task.title.trim().toLowerCase()),
+    );
+    return tasks.filter((task) => {
+      if (
+        !task.date ||
+        task.date < fromDate ||
+        task.date >= targetDate ||
+        task.completed ||
+        task.backlog
+      ) {
+        return false;
+      }
+      const key = task.title.trim().toLowerCase();
+      if (existingTitles.has(key)) return false;
+      existingTitles.add(key);
+      return true;
+    });
+  }
+
+  function importIncomplete(fromDate: string) {
+    const count = getIncompleteTasks(fromDate).length;
+    dispatch(importIncompleteTasks({ date: targetDate, fromDate }));
+    setIncompleteMenuAnchor(null);
+    setNotice(
+      count
+        ? `${count} incomplete task${count === 1 ? "" : "s"} imported`
+        : "No new incomplete tasks to import",
+    );
+  }
 
   // include tasks for the selected date and based on viewMode
   const grouped = useMemo(() => {
@@ -65,10 +198,13 @@ export default function DateTaskList({ date, search }: Props) {
   }, [tasks, selectedDate, viewMode, search]);
 
   const [title, setTitle] = useState("");
+  const categories = useSelector((s: any) => s.tasks.categories as { id: string; name: string }[]);
+  const defaultCat = categories?.find((c) => c.name.toLowerCase() === "personal")?.id || categories?.[0]?.id;
+  const [category, setCategory] = useState<string | undefined>(defaultCat);
 
   function handleAdd() {
     if (!title.trim()) return;
-    dispatch(addTask({ title: title.trim(), date }));
+    dispatch(addTask({ title: title.trim(), date: targetDate, category }));
     setTitle("");
   }
 
@@ -92,7 +228,15 @@ export default function DateTaskList({ date, search }: Props) {
         <DatePicker
           label="Date"
           value={selectedDate}
-          onChange={(d: any) => setSelectedDate(d)}
+          onChange={(d: any) => {
+            setSelectedDate(d);
+            if (d && typeof onDateChange === "function") {
+              try {
+                const str = fmt(d, "yyyy-MM-dd");
+                onDateChange(str);
+              } catch {}
+            }
+          }}
           slotProps={{ textField: { size: "small" } }}
         />
         <FormControl size="small">
@@ -110,6 +254,189 @@ export default function DateTaskList({ date, search }: Props) {
           </Select>
         </FormControl>
       </Box>
+      <Box
+        sx={{
+          display: "flex",
+          flexWrap: "wrap",
+          gap: 1.25,
+          mb: 2,
+          p: 1.5,
+          borderRadius: 3,
+          background:
+            "linear-gradient(115deg, rgba(123,97,255,0.12), rgba(0,212,255,0.08))",
+          border: "1px solid",
+          borderColor: "divider",
+        }}
+      >
+        <Button
+          variant={pendingBucketTasks.length ? "contained" : "outlined"}
+          color={pendingBucketTasks.length ? "primary" : "success"}
+          disabled={bucketTasks.length === 0 || pendingBucketTasks.length === 0}
+          onClick={(event) => setBucketMenuAnchor(event.currentTarget)}
+          startIcon={
+            pendingBucketTasks.length ? (
+              <AutoAwesomeIcon />
+            ) : (
+              <CheckCircleIcon />
+            )
+          }
+          endIcon={<ExpandMoreIcon />}
+          sx={{
+            borderRadius: 2.5,
+            textTransform: "none",
+            fontWeight: 700,
+            boxShadow: pendingBucketTasks.length
+              ? "0 6px 18px rgba(123,97,255,0.24)"
+              : "none",
+            transition: "transform 180ms ease, box-shadow 180ms ease",
+            "&:hover": { transform: "translateY(-1px)" },
+          }}
+        >
+          Import Bucket
+          {bucketTasks.length > 0 && pendingBucketTasks.length === 0
+            ? " · Imported"
+            : ""}
+        </Button>
+        <Menu
+          anchorEl={bucketMenuAnchor}
+          open={Boolean(bucketMenuAnchor)}
+          onClose={() => setBucketMenuAnchor(null)}
+        >
+          <MenuItem onClick={openBucketDialog}>
+            <AutoAwesomeIcon fontSize="small" sx={{ mr: 1.25 }} />
+            Import by choice
+          </MenuItem>
+          <MenuItem
+            onClick={() => {
+              importBucketTasks(pendingBucketTasks.map((task) => task.id));
+              setBucketMenuAnchor(null);
+            }}
+          >
+            <CheckCircleIcon fontSize="small" sx={{ mr: 1.25 }} />
+            Import all ({pendingBucketTasks.length})
+          </MenuItem>
+        </Menu>
+        <Button
+          variant="outlined"
+          onClick={(event) => setIncompleteMenuAnchor(event.currentTarget)}
+          startIcon={<HistoryIcon />}
+          endIcon={<ExpandMoreIcon />}
+          sx={{
+            borderRadius: 2.5,
+            textTransform: "none",
+            fontWeight: 700,
+            bgcolor: "background.paper",
+            transition: "transform 180ms ease",
+            "&:hover": { transform: "translateY(-1px)" },
+          }}
+        >
+          Import incomplete
+        </Button>
+        <Menu
+          anchorEl={incompleteMenuAnchor}
+          open={Boolean(incompleteMenuAnchor)}
+          onClose={() => setIncompleteMenuAnchor(null)}
+        >
+          <MenuItem
+            onClick={() =>
+              importIncomplete(fmt(subDays(parseISO(targetDate), 1), "yyyy-MM-dd"))
+            }
+          >
+            <HistoryIcon fontSize="small" sx={{ mr: 1.25 }} />
+            Yesterday
+          </MenuItem>
+          <MenuItem
+            onClick={() =>
+              importIncomplete(fmt(subDays(parseISO(targetDate), 7), "yyyy-MM-dd"))
+            }
+          >
+            <HistoryIcon fontSize="small" sx={{ mr: 1.25 }} />
+            Last 7 days
+          </MenuItem>
+        </Menu>
+      </Box>
+      <Dialog
+        open={bucketDialogOpen}
+        onClose={() => setBucketDialogOpen(false)}
+        fullWidth
+        maxWidth="sm"
+        PaperProps={{
+          sx: {
+            borderRadius: 4,
+            background: (theme) =>
+              theme.palette.mode === "dark"
+                ? "linear-gradient(145deg, #17162a, #111b30)"
+                : "linear-gradient(145deg, rgba(255,255,255,0.98), rgba(244,242,255,0.98))",
+            color: "text.primary",
+          },
+        }}
+      >
+        <DialogTitle sx={{ pb: 0.5, fontWeight: 800 }}>
+          Choose bucket tasks
+        </DialogTitle>
+        <DialogContent>
+          <Typography color="text.secondary" variant="body2" sx={{ mb: 1 }}>
+            Select the tasks to add to {fmt(parseISO(targetDate), "PPP")}.
+            Already-imported tasks cannot be added again.
+          </Typography>
+          <List disablePadding>
+            {bucketTasks.map((task, index) => {
+              const imported = isBucketTaskImported(task);
+              const checked = imported || selectedBucketIds.includes(task.id);
+              return (
+                <motion.div
+                  key={task.id}
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: index * 0.025 }}
+                >
+                  <ListItemButton
+                    disabled={imported}
+                    onClick={() =>
+                      setSelectedBucketIds((ids) =>
+                        ids.includes(task.id)
+                          ? ids.filter((id) => id !== task.id)
+                          : [...ids, task.id],
+                      )
+                    }
+                    sx={{
+                      mb: 0.75,
+                      borderRadius: 2,
+                      border: "1px solid",
+                      borderColor: "divider",
+                      bgcolor: checked ? "action.selected" : "background.paper",
+                    }}
+                  >
+                    <Checkbox checked={checked} disabled={imported} />
+                    <ListItemText
+                      primary={task.title}
+                      secondary={
+                        imported
+                          ? "Already imported or previously skipped"
+                          : task.description
+                      }
+                      primaryTypographyProps={{ fontWeight: 650 }}
+                    />
+                  </ListItemButton>
+                </motion.div>
+              );
+            })}
+          </List>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2.5 }}>
+          <Button onClick={() => setBucketDialogOpen(false)}>Cancel</Button>
+          <Button
+            variant="contained"
+            disabled={selectedBucketIds.length === 0}
+            onClick={() => {
+              importBucketTasks(selectedBucketIds);
+              setBucketDialogOpen(false);
+            }}
+          >
+            Import selected ({selectedBucketIds.length})
+          </Button>
+        </DialogActions>
+      </Dialog>
       <Box sx={{ display: "flex", gap: 1, mb: 2, alignItems: "center" }}>
         <TextField
           value={title}
@@ -120,6 +447,21 @@ export default function DateTaskList({ date, search }: Props) {
           placeholder="New task"
           sx={{ bgcolor: "rgba(255,255,255,0.02)", borderRadius: 1 }}
         />
+        <FormControl size="small" sx={{ minWidth: 140 }}>
+          <InputLabel id="new-task-category-label">Category</InputLabel>
+          <Select
+            labelId="new-task-category-label"
+            value={category}
+            label="Category"
+            onChange={(e) => setCategory(e.target.value as string)}
+          >
+            {(categories || []).map((c) => (
+              <MenuItem key={c.id} value={c.id}>
+                {c.name}
+              </MenuItem>
+            ))}
+          </Select>
+        </FormControl>
         <Tooltip title="Add task">
           <IconButton color="primary" onClick={handleAdd} aria-label="add task">
             <AddIcon />
@@ -174,6 +516,21 @@ export default function DateTaskList({ date, search }: Props) {
           </Box>
         ))
       )}
+      <Snackbar
+        open={Boolean(notice)}
+        autoHideDuration={3200}
+        onClose={() => setNotice("")}
+        anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+      >
+        <Alert
+          onClose={() => setNotice("")}
+          severity="success"
+          variant="filled"
+          sx={{ borderRadius: 2.5 }}
+        >
+          {notice}
+        </Alert>
+      </Snackbar>
     </Box>
   );
 }
