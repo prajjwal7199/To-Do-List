@@ -4,8 +4,8 @@ import productivityReducer from "./slices/productivitySlice";
 
 export const store = configureStore({
   reducer: {
-    tasks: tasksReducer as any,
-    productivity: productivityReducer as any,
+    tasks: tasksReducer,
+    productivity: productivityReducer,
   },
 });
 

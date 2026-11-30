@@ -10,10 +10,16 @@ import {
   signOut,
   updateProfile,
 } from "firebase/auth";
-import { getFirestore, doc, setDoc, onSnapshot } from "firebase/firestore";
+import {
+  getFirestore,
+  doc,
+  onSnapshot,
+  runTransaction,
+} from "firebase/firestore";
 import type { Store } from "@reduxjs/toolkit";
 import { setAll } from "./redux/slices/tasksSlice";
 import { setAllProductivity } from "./redux/slices/productivitySlice";
+import type { Task } from "./types";
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -27,6 +33,53 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
+
+type SyncPayload = {
+  tasks: Task[];
+  productivity: Record<string, unknown>;
+  analytics: Record<string, unknown>;
+  deletedTaskIds: string[];
+};
+
+function isTask(value: unknown): value is Task {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as { id?: unknown }).id === "string"
+  );
+}
+
+function getTasks(value: unknown): Task[] {
+  if (Array.isArray(value)) return value.filter(isTask);
+  if (typeof value !== "object" || value === null) return [];
+
+  const record = value as Record<string, unknown>;
+  if (Array.isArray(record.items)) return record.items.filter(isTask);
+  return Object.values(record).filter(isTask);
+}
+
+function serializeSyncPayload(payload: SyncPayload): string {
+  const normalize = (value: any): any => {
+    if (Array.isArray(value)) return value.map(normalize);
+    if (value && typeof value === "object") {
+      return Object.keys(value)
+        .sort()
+        .reduce<Record<string, unknown>>((result, key) => {
+          result[key] = normalize(value[key]);
+          return result;
+        }, {});
+    }
+    return value;
+  };
+
+  return JSON.stringify(normalize({
+    ...payload,
+    tasks: [...payload.tasks].sort((left, right) =>
+      String(left?.id ?? "").localeCompare(String(right?.id ?? "")),
+    ),
+    deletedTaskIds: [...payload.deletedTaskIds].sort(),
+  }));
+}
 
 // Start anonymous auth and sync the store with Firestore document `users/{uid}`
 export async function startSync(store: Store) {
@@ -57,117 +110,246 @@ export async function startSync(store: Store) {
 
     // Track last server payload to avoid read/write loops
     let lastServerPayload = "";
-    // Track time (ms) of last local mutation so we can prefer local
-    // deletes/edits over older server snapshots.
-    let lastLocalUpdate = 0;
+    const deletedTaskIdsKey = `todo_deleted_task_ids_v1_${uid}`;
+    let deletedTaskIds = new Set<string>();
+    try {
+      const savedDeletedTaskIds = localStorage.getItem(deletedTaskIdsKey);
+      if (savedDeletedTaskIds) {
+        const parsedIds: unknown = JSON.parse(savedDeletedTaskIds);
+        if (Array.isArray(parsedIds)) {
+          deletedTaskIds = new Set(
+            parsedIds.filter((id): id is string => typeof id === "string"),
+          );
+        }
+      }
+    } catch (error) {
+      // eslint-disable-next-line no-console
+      console.error("Failed to load locally saved task deletions", error);
+    }
+
+    let knownTaskIds = new Set<string>(
+      ((store.getState() as any).tasks?.items || [])
+        .map((task: any) => task?.id)
+        .filter((id: unknown): id is string => typeof id === "string"),
+    );
+    const persistDeletedTaskIds = () => {
+      try {
+        localStorage.setItem(
+          deletedTaskIdsKey,
+          JSON.stringify(Array.from(deletedTaskIds)),
+        );
+      } catch (error) {
+        // eslint-disable-next-line no-console
+        console.error("Failed to persist locally saved task deletions", error);
+      }
+    };
+
+    let writeTimer: ReturnType<typeof setTimeout> | null = null;
+    let writeInFlight = false;
+    let retryCount = 0;
+    let retryExhausted = false;
+    let latestPayload: SyncPayload | null = null;
+    let latestPayloadStr = "";
+
+    const mergeAndWritePayload = async (payload: SyncPayload) =>
+      runTransaction(db, async (transaction) => {
+        const snapshot = await transaction.get(docRef);
+        const remote = snapshot.data() || {};
+        const tombstones = new Set<string>(payload.deletedTaskIds);
+        if (Array.isArray(remote.deletedTaskIds)) {
+          for (const id of remote.deletedTaskIds) {
+            if (typeof id === "string") tombstones.add(id);
+          }
+        }
+
+        const remoteTasks = getTasks(remote.tasks);
+        const tasksById = new Map<string, Task>();
+        for (const task of remoteTasks) {
+          if (task?.id && !tombstones.has(task.id)) {
+            tasksById.set(task.id, task);
+          }
+        }
+        for (const task of payload.tasks) {
+          if (task?.id && !tombstones.has(task.id)) {
+            tasksById.set(task.id, task);
+          }
+        }
+
+        const committedPayload: SyncPayload = {
+          ...payload,
+          tasks: Array.from(tasksById.values()),
+          deletedTaskIds: Array.from(tombstones).sort(),
+        };
+        transaction.set(docRef, committedPayload, { merge: true });
+        return committedPayload;
+      });
+
+    const flushWrite = async () => {
+      writeTimer = null;
+      if (
+        writeInFlight ||
+        !latestPayload ||
+        latestPayloadStr === lastServerPayload
+      ) {
+        return;
+      }
+
+      const payload = latestPayload;
+      const payloadStr = latestPayloadStr;
+      writeInFlight = true;
+      try {
+        const committedPayload = await mergeAndWritePayload(payload);
+        lastServerPayload = serializeSyncPayload(committedPayload);
+        if (latestPayloadStr === payloadStr) {
+          latestPayload = committedPayload;
+          latestPayloadStr = lastServerPayload;
+        }
+        retryCount = 0;
+      } catch (error) {
+        // eslint-disable-next-line no-console
+        console.error("Failed to write user state to Firestore", error);
+        const code =
+          typeof error === "object" &&
+          error !== null &&
+          "code" in error &&
+          typeof error.code === "string"
+            ? error.code
+            : "";
+        const retryable =
+          !code ||
+          ["aborted", "deadline-exceeded", "internal", "unavailable", "unknown"].includes(
+            code,
+          );
+        if (retryable) {
+          retryCount += 1;
+          const delay = Math.min(1000 * 2 ** Math.min(retryCount - 1, 5), 30000);
+          writeTimer = setTimeout(() => void flushWrite(), delay);
+        } else {
+          retryExhausted = true;
+        }
+      } finally {
+        writeInFlight = false;
+        if (
+          latestPayload &&
+          latestPayloadStr !== lastServerPayload &&
+          !writeTimer &&
+          !retryExhausted
+        ) {
+          writeTimer = setTimeout(() => void flushWrite(), 300);
+        }
+      }
+    };
+
+    const scheduleWrite = (payload: SyncPayload) => {
+      latestPayload = payload;
+      latestPayloadStr = serializeSyncPayload(payload);
+      if (latestPayloadStr === lastServerPayload) return;
+      retryCount = 0;
+      retryExhausted = false;
+      if (writeTimer) clearTimeout(writeTimer);
+      writeTimer = setTimeout(() => void flushWrite(), 300);
+    };
 
     // Listen for remote changes and update Redux only when remote differs
     onSnapshot(docRef, (snapshot) => {
       const data = snapshot.data();
       if (!data) return;
-
-      const tasksPayload = data.tasks
-        ? Array.isArray(data.tasks)
-          ? data.tasks
-          : data.tasks.items || []
+      const remoteDeletedTaskIds = Array.isArray(data.deletedTaskIds)
+        ? data.deletedTaskIds.filter(
+            (id: unknown): id is string => typeof id === "string",
+          )
         : [];
+      for (const id of remoteDeletedTaskIds) deletedTaskIds.add(id);
+      persistDeletedTaskIds();
+
+      const tasksPayload = getTasks(data.tasks);
       const productivityPayload = data.productivity || {};
+      const remotePayload: SyncPayload = {
+        tasks: tasksPayload,
+        productivity: productivityPayload,
+        analytics: data.analytics || {},
+        deletedTaskIds: remoteDeletedTaskIds,
+      };
+      lastServerPayload = serializeSyncPayload(remotePayload);
 
       // Merge server tasks with local tasks by id to avoid accidental
       // overwrites where the server payload may be missing recently
       // created local tasks (e.g. multi-tab races or transient writes).
       try {
         const state = store.getState() as any;
-        const localTasks: any[] = state.tasks?.items || [];
+        const localTasks: Task[] = state.tasks?.items || [];
+        const analyticsPayload = data.analytics || state.tasks?.analytics || {};
 
-        // Track local mutation time to prefer recent local deletes/edits
-        // over slightly older server snapshots coming in via onSnapshot.
-        // `lastLocalUpdate` is updated below in the store subscriber.
-        // When a server task is not present locally but was created before
-        // our last local update, treat it as deleted locally and ignore it.
-        const map = new Map<string, any>();
-        for (const s of (tasksPayload as any[])) {
-          if (!s || !s.id) continue;
-          // if server-only task (not present locally) and it's older than
-          // our last local update, skip it to avoid resurrecting deleted tasks
-          const locallyPresent = localTasks.some((t) => t && t.id === s.id);
-          if (!locallyPresent && lastLocalUpdate && s.createdAt) {
-            const createdMs = Date.parse(s.createdAt);
-            if (!isNaN(createdMs) && createdMs < lastLocalUpdate) {
-              continue;
-            }
-          }
+        const map = new Map<string, Task>();
+        for (const s of tasksPayload) {
+          if (!s || !s.id || deletedTaskIds.has(s.id)) continue;
           map.set(s.id, s);
         }
         // overlay local items so local wins
-        for (const t of localTasks) if (t && t.id) map.set(t.id, t);
+        for (const t of localTasks) {
+          if (t && t.id && !deletedTaskIds.has(t.id)) map.set(t.id, t);
+        }
 
         const mergedTasks = Array.from(map.values());
+        const mergedDeletedTaskIds = Array.from(deletedTaskIds).sort();
 
-        const mergedPayload = {
+        const mergedPayload: SyncPayload = {
           tasks: mergedTasks,
           productivity: productivityPayload,
+          analytics: analyticsPayload,
+          deletedTaskIds: mergedDeletedTaskIds,
         };
 
-        const mergedStr = JSON.stringify(mergedPayload);
-
-        // if merged payload equals last known server payload, no-op
-        if (mergedStr === lastServerPayload) return;
-        lastServerPayload = mergedStr;
+        const mergedStr = serializeSyncPayload(mergedPayload);
 
         // Only update Redux if local state differs from merged server+local
-        const localPayload = {
+        const localPayload: SyncPayload = {
           tasks: localTasks,
           productivity: state.productivity || {},
+          analytics: state.tasks?.analytics || {},
+          deletedTaskIds: mergedDeletedTaskIds,
         };
-        const localStr = JSON.stringify(localPayload);
-        if (localStr !== mergedStr) {
-          store.dispatch(setAll(mergedTasks));
+        if (serializeSyncPayload(localPayload) !== mergedStr) {
+          store.dispatch(setAll({ items: mergedTasks, analytics: analyticsPayload }));
           store.dispatch(setAllProductivity(productivityPayload));
         }
+        if (mergedStr !== lastServerPayload) scheduleWrite(mergedPayload);
       } catch (e) {
         // eslint-disable-next-line no-console
         console.error("Error merging local and server state", e);
       }
+    }, (error) => {
+      // eslint-disable-next-line no-console
+      console.error("Failed to sync user state from Firestore", error);
     });
-
-    // Persist local changes back to Firestore if they differ from last server payload.
-    // Use a debounce to avoid rapid write loops on transient state changes.
-    let writeTimer: ReturnType<typeof setTimeout> | null = null;
-    const scheduleWrite = (payload: any, payloadStr: string) => {
-      if (writeTimer) clearTimeout(writeTimer);
-      writeTimer = setTimeout(() => {
-        writeTimer = null;
-        // optimistic update of lastServerPayload to avoid immediate loop
-        lastServerPayload = payloadStr;
-        try {
-          const cleaned = JSON.parse(JSON.stringify(payload));
-          setDoc(docRef, cleaned).catch((err) => {
-            // eslint-disable-next-line no-console
-            console.error("Failed to write user state to Firestore", err);
-          });
-        } catch (err) {
-          // eslint-disable-next-line no-console
-          console.error("Failed to prepare user state for Firestore", err);
-        }
-      }, 300);
-    };
 
     store.subscribe(() => {
       try {
         const state = store.getState() as any;
-        const payload = {
-          tasks: state.tasks?.items || [],
+        const localTasks: Task[] = state.tasks?.items || [];
+        const currentTaskIds = new Set<string>(
+          localTasks
+            .map((task) => task?.id)
+            .filter((id: unknown): id is string => typeof id === "string"),
+        );
+        for (const id of knownTaskIds) {
+          if (!currentTaskIds.has(id)) deletedTaskIds.add(id);
+        }
+        knownTaskIds = currentTaskIds;
+        persistDeletedTaskIds();
+
+        const payload: SyncPayload = {
+          tasks: localTasks.filter((task) => !deletedTaskIds.has(task?.id)),
           productivity: state.productivity || {},
+          analytics: state.tasks?.analytics || {},
+          deletedTaskIds: Array.from(deletedTaskIds).sort(),
         };
-        const payloadStr = JSON.stringify(payload);
-        // record this local change time so server snapshots older than
-        // this will not resurrect tasks we've deleted locally
-        lastLocalUpdate = Date.now();
-        if (payloadStr === lastServerPayload) return;
-        scheduleWrite(payload, payloadStr);
+        if (serializeSyncPayload(payload) !== lastServerPayload) {
+          scheduleWrite(payload);
+        }
       } catch (e) {
-        // ignore
+        // eslint-disable-next-line no-console
+        console.error("Failed to prepare Firestore sync payload", e);
       }
     });
   });

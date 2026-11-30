@@ -1,61 +1,101 @@
 import { createTheme } from "@mui/material/styles";
 
-// Material-3 inspired tokens with modern neutral palette and gentle accents.
-// Export a function to get theme by mode to make switching explicit.
-export const getTheme = (mode: "light" | "dark" = "dark") =>
+export const getTheme = (mode: "light" | "dark" = "light") =>
   createTheme({
     palette: {
       mode,
-      ...(mode === "light"
-        ? {
-            primary: { main: "#7b61ff" },
-            secondary: { main: "#00d4ff" },
-            background: { default: "#f6f7fb", paper: "rgba(255,255,255,0.8)" },
-            surface: { main: "rgba(255,255,255,0.8)" },
-          }
-        : {
-            primary: { main: "#7b61ff" },
-            secondary: { main: "#00d4ff" },
-            background: { default: "#071033", paper: "rgba(255,255,255,0.04)" },
-            surface: { main: "rgba(255,255,255,0.04)" },
-          }),
+      primary: {
+        main: mode === "light" ? "#6257D9" : "#A99FFF",
+        light: mode === "light" ? "#8379E8" : "#C7C0FF",
+        dark: mode === "light" ? "#4B41B5" : "#8174E8",
+        contrastText: "#FFFFFF",
+      },
+      secondary: {
+        main: mode === "light" ? "#4A9D89" : "#7CCBB5",
+        contrastText: mode === "light" ? "#FFFFFF" : "#10221D",
+      },
+      background: {
+        default: mode === "light" ? "#F6F7FA" : "#111319",
+        paper: mode === "light" ? "#FFFFFF" : "#1B1E26",
+      },
+      text: {
+        primary: mode === "light" ? "#20232D" : "#F2F1F8",
+        secondary: mode === "light" ? "#747887" : "#A4A6B2",
+      },
+      divider: mode === "light" ? "#E9EAF0" : "#2D303A",
     },
+    shape: { borderRadius: 4 },
     typography: {
       fontFamily: [
-        "Inter",
-        "Segoe UI",
+        "-apple-system",
+        "BlinkMacSystemFont",
+        '"SF Pro Display"',
+        '"Segoe UI"',
         "Roboto",
         "system-ui",
         "sans-serif",
       ].join(","),
-      h6: { fontWeight: 700 },
-      h5: { fontWeight: 700 },
-      body1: { fontSize: "1rem" },
+      h1: { fontWeight: 750, letterSpacing: "-0.045em" },
+      h2: { fontWeight: 750, letterSpacing: "-0.04em" },
+      h3: { fontWeight: 750, letterSpacing: "-0.04em" },
+      h4: { fontWeight: 750, letterSpacing: "-0.04em" },
+      h5: { fontWeight: 700, letterSpacing: "-0.025em" },
+      h6: { fontWeight: 700, letterSpacing: "-0.02em" },
+      body1: { fontSize: "0.96rem" },
+      button: { fontWeight: 650, textTransform: "none" },
     },
     components: {
+      MuiCssBaseline: {
+        styleOverrides: {
+          html: { scrollBehavior: "smooth" },
+          body: {
+            minWidth: 320,
+            backgroundColor: mode === "light" ? "#F6F7FA" : "#111319",
+            backgroundImage:
+              mode === "light"
+                ? "radial-gradient(ellipse at 82% 0%, rgba(98,87,217,0.055), transparent 34rem)"
+                : "radial-gradient(ellipse at 82% 0%, rgba(125,112,231,0.09), transparent 34rem)",
+          },
+          "::selection": {
+            background: mode === "light" ? "rgba(98,87,217,0.18)" : "rgba(169,159,255,0.3)",
+          },
+          "@media (prefers-reduced-motion: reduce)": {
+            "*, *::before, *::after": {
+              scrollBehavior: "auto !important",
+              animationDuration: "0.01ms !important",
+              animationIterationCount: "1 !important",
+              transitionDuration: "0.01ms !important",
+            },
+          },
+        },
+      },
       MuiPaper: {
         styleOverrides: {
           root: {
-            borderRadius: 12,
+            backgroundImage: "none",
             backgroundClip: "border-box",
           },
         },
       },
-      MuiAppBar: {
+      MuiButton: {
         styleOverrides: {
           root: {
-            background:
-              "linear-gradient(90deg, rgba(123,97,255,0.12), rgba(0,212,255,0.06))",
-            borderBottom: "1px solid rgba(255,255,255,0.04)",
+            borderRadius: 10,
+            transition: "background-color 160ms ease, color 160ms ease, transform 160ms ease, box-shadow 160ms ease",
+          },
+        },
+      },
+      MuiIconButton: {
+        styleOverrides: {
+          root: {
+            transition: "background-color 160ms ease, color 160ms ease, transform 160ms ease",
+            "&:active": { transform: "scale(0.96)" },
           },
         },
       },
       MuiCard: {
         styleOverrides: {
-          root: {
-            borderRadius: 14,
-            boxShadow: "0 10px 30px rgba(2,6,23,0.5)",
-          },
+          root: { borderRadius: 16 },
         },
       },
     },

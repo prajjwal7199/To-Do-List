@@ -3,6 +3,7 @@ import { Box, Typography, LinearProgress } from "@mui/material";
 import { useSelector } from "react-redux";
 import { RootState } from "../redux/store";
 import { parseISO, format } from "date-fns";
+import type { ProductivitySettings } from "../types";
 
 type Props = { date?: string };
 
@@ -11,7 +12,9 @@ export default function ProductivityMeter({ date }: Props) {
   const tasks = Array.isArray(rawTasks)
     ? (rawTasks as any[])
     : Object.values(rawTasks as Record<string, any>);
-  const settings = useSelector((s: RootState) => s.productivity);
+  const settings = useSelector(
+    (s: RootState) => s.productivity as ProductivitySettings,
+  );
 
   const { completed, total, pct } = useMemo(() => {
     const list = date ? tasks.filter((t) => t.date === date) : tasks;

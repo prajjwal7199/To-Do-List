@@ -188,6 +188,8 @@ export default function AuthButton() {
     <>
       <Button
         onClick={openMenu}
+        aria-label={`Account: ${nameOrEmail}`}
+        title={nameOrEmail}
         startIcon={
           user.photoURL ? (
             <Avatar src={user.photoURL} />

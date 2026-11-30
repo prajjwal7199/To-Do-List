@@ -21,7 +21,7 @@ function getDateKey(d: string) {
 }
 
 export default function HistoryView() {
-  const tasks = useSelector((s: any) => s.tasks.items as any[]);
+  const tasks = useSelector((s: RootState) => s.tasks.items as Task[]);
   const categories = useSelector((s: RootState) => s.tasks.categories as any[]);
 
   const byDate = useMemo(() => {

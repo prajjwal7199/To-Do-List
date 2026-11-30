@@ -2,7 +2,6 @@ import React, { useState, useEffect } from "react";
 import {
 Box, 
 Typography,
-Button,
 IconButton, 
 Paper,
 LinearProgress,
@@ -33,28 +32,24 @@ let interval: any = null;
 
 if (isRunning) {
 interval = setInterval(() => {
-if (seconds === 0) {
-if (minutes === 0) { // Timer complete 
+if (minutes === 0 && seconds === 0) {
 setIsRunning(false); 
 if (!isBreak) {
     dispatch(incrementPomodoro({ id: taskId, minutes: 25 }));
     alert(
         `Pomodoro complete for: ${taskTitle}!\nTake a 5-minute break.`
     );
-}
-setIsBreak(true);
-setMinutes(5);
-}
-else {
-alert("Break complete! Ready for another pomodoro?");
-setIsBreak(false);
-setMinutes (25);
+    setIsBreak(true);
+    setMinutes(5);
+} else {
+    alert("Break complete! Ready for another pomodoro?");
+    setIsBreak(false);
+    setMinutes(25);
 }
 setSeconds(0);
-} else {
+} else if (seconds === 0) {
 setMinutes(minutes - 1);
-setSeconds (59);
-}
+setSeconds(59);
 } else {
     setSeconds(seconds - 1);
 }

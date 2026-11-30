@@ -7,8 +7,14 @@ Features
 - Redux Toolkit for state management (tasks + productivity settings)
 - Material UI for UI components
 - Framer Motion for animations
+- Responsive workspace navigation with light and dark appearance
+- Quick task search with `/` to focus and `Esc` to clear
+- Keyboard-first Command Center with `Ctrl/⌘ K`
+- Daily completion streaks with a softly animated header flame
+- Focus mode and Pip, a progress-reactive sidebar companion
+- Calendar, scheduling, priority matrix, analytics, history, and reusable task bucket
 - LocalStorage persistence
-- Firestore persistence via Firebase (anonymous auth)
+- Cross-device Firestore sync for tasks, analytics, productivity settings, and deletions
 
 Quick start
 
@@ -27,7 +33,7 @@ npm run dev
 Open http://localhost:5173 in your browser.
 
 Notes
-- This is a minimal prototype. Add more features (editing, filters, calendar view, backend sync) as needed.
+- The workspace honors the system reduced-motion preference for transitions.
  
 Firebase
 - This project now uses Firebase for authentication (anonymous) and Firestore for persisting tasks and productivity settings.

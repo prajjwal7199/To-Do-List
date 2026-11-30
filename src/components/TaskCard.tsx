@@ -498,20 +498,18 @@ export default function TaskCard({
           variant="outlined"
           sx={{
             mb: 1,
-            borderRadius: 12,
-            bgcolor: (t) =>
-              t.palette.mode === "dark"
-                ? "rgba(255,255,255,0.02)"
-                : "rgba(255,255,255,0.8)",
-            backdropFilter: "blur(6px)",
-            border: "1px solid rgba(255,255,255,0.04)",
-            borderLeft: (t) => `6px solid ${t.palette.primary.main}`,
+            borderRadius: 3,
+            bgcolor: "background.paper",
+            borderColor: "divider",
+            borderLeft: (t) => `3px solid ${t.palette.primary.main}`,
             overflow: "hidden",
+            transition: "border-color 160ms ease, box-shadow 160ms ease",
+            "&:hover": { boxShadow: "0 6px 20px rgba(32,35,55,0.07)" },
           }}
           role="article"
           aria-labelledby={`task-${task.id}-title`}
         >
-          <CardContent sx={{ display: "flex", alignItems: "center", gap: 2 }}>
+          <CardContent sx={{ display: "flex", alignItems: "center", gap: 1.5, py: 1.35, "&:last-child": { pb: 1.35 } }}>
             <Tooltip
               title={
                 isLocked
@@ -571,16 +569,21 @@ export default function TaskCard({
                 sx={{
                   px: 1,
                   py: 0.25,
-                  borderRadius: 1,
+                  borderRadius: 1.5,
                   fontSize: "0.7rem",
                   fontWeight: 700,
                   bgcolor:
                   task.priority === "high"
-                  ? "#ef4444"
+                  ? "rgba(229,72,77,0.12)"
                   : task.priority === "medium"
-                  ? "#f59e0b"
-                  : "#6b7280",
-                  color: "white",
+                  ? "rgba(217,139,38,0.14)"
+                  : "rgba(116,120,135,0.12)",
+                  color:
+                  task.priority === "high"
+                  ? "#C84045"
+                  : task.priority === "medium"
+                  ? "#A66A13"
+                  : "text.secondary",
                 }}
                 >
                   {task.priority.toUpperCase()}
@@ -590,12 +593,12 @@ export default function TaskCard({
                 <Box
                   onClick={(e) => openCatMenu(e)}
                   sx={{
-                    px:1,
+                    px: 1,
                     py: 0.25,
-                    borderRadius: 1,
+                    borderRadius: 1.5,
                     fontSize: "0.7rem",
-                    bgcolor: "rgba(59, 130, 246, 0.2)",
-                    color: "#3b82f6",
+                    bgcolor: "rgba(98,87,217,0.09)",
+                    color: "primary.main",
                     cursor: 'pointer',
                     userSelect: 'none'
                   }}

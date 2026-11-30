@@ -48,7 +48,17 @@ export default function SummaryPanel() {
   }
 
   return (
-    <Paper sx={{ p: 2, borderRadius: 12 }} elevation={0}>
+    <Paper
+      elevation={0}
+      sx={{
+        p: 2.25,
+        borderRadius: 3,
+        border: "1px solid",
+        borderColor: "divider",
+        bgcolor: "background.paper",
+        overflow: "hidden",
+      }}
+    >
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
         <Typography variant="subtitle1">AI Summaries</Typography>
         <Button size="small" onClick={generate} disabled={loading}>Generate</Button>

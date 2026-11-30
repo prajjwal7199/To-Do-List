@@ -7,6 +7,7 @@ import TrendingUpIcon from "@mui/icons-material/TrendingUp";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import LocalFireDepartmentIcon from "@mui/icons-material/LocalFireDepartment";
 import AccessTimeIcon from "@mui/icons-material/AccessTime";
+import { getStreakStatus } from "../utils/streaks";
 
 export default function AnalyticsDashboard() {
   const analytics = useSelector((s: RootState) => (s.tasks as any).analytics);
@@ -26,7 +27,7 @@ export default function AnalyticsDashboard() {
     totalToday > 0 ? (completedToday / totalToday) * 100 : 0;
 
   // Get streak
-  const currentStreak = analytics?.streaks?.current || 0;
+  const currentStreak = getStreakStatus(analytics?.streaks).count;
 
   // Calculate total time tracked
   const totalMinutes = analytics?.timeTracking?.totalMinutes || 0;

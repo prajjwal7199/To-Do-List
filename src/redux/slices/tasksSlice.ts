@@ -6,7 +6,9 @@ import type {
   Category,
   Attachment,
   RecurringPattern,
+  Analytics,
 } from "../../types";
+import { getLocalDateKey, getPreviousDateKey } from "../../utils/streaks";
 
 const initialState: TasksState = {
   items: [],
@@ -34,6 +36,34 @@ const initialState: TasksState = {
     weeklyDigest: false,
   },
 };
+
+function refreshStreaks(analytics: Analytics) {
+  const completedDates = Array.from(
+    new Set(
+      analytics.completionHistory
+        .filter((record) => record.completed > 0)
+        .map((record) => record.date),
+    ),
+  ).sort();
+
+  let longest = Math.max(analytics.streaks.longest, 0);
+  let currentRun = 0;
+  let lastDate: string | undefined;
+
+  for (const date of completedDates) {
+    currentRun =
+      lastDate && getPreviousDateKey(date) === lastDate ? currentRun + 1 : 1;
+    longest = Math.max(longest, currentRun);
+    lastDate = date;
+  }
+
+  const today = getLocalDateKey();
+  const yesterday = getPreviousDateKey(today);
+  analytics.streaks.current =
+    lastDate === today || lastDate === yesterday ? currentRun : 0;
+  analytics.streaks.longest = longest;
+  analytics.streaks.lastCompletionDate = lastDate;
+}
 
 const tasksSlice = createSlice({
   name: "tasks",
@@ -161,7 +191,7 @@ const tasksSlice = createSlice({
 
         //Record analytics when completing
         if (newVal) {
-          const today = new Date().toISOString().split("T")[0];
+          const today = getLocalDateKey();
           let record = state.analytics.completionHistory.find(
             (r) => r.date === today,
           );
@@ -176,24 +206,7 @@ const tasksSlice = createSlice({
               (record.categories[t.category] || 0) + 1;
           }
 
-          //Update streak
-          const yesterday = new Date(Date.now() - 86400000)
-            .toISOString()
-            .split("T")[0];
-          if (
-            state.analytics.streaks.lastCompletionDate === yesterday ||
-            !state.analytics.streaks.lastCompletionDate
-          ) {
-            state.analytics.streaks.current += 1;
-            if (
-              state.analytics.streaks.current > state.analytics.streaks.longest
-            ) {
-              state.analytics.streaks.longest = state.analytics.streaks.current;
-            }
-          } else if (state.analytics.streaks.lastCompletionDate !== today) {
-            state.analytics.streaks.current = 1;
-          }
-          state.analytics.streaks.lastCompletionDate = today;
+          refreshStreaks(state.analytics);
         }
 
         // update dependent tasks: tasks that depend on this task
@@ -562,7 +575,7 @@ const tasksSlice = createSlice({
       if (!t) return;
       // if it was completed, decrement today's analytics
       if (t.completed) {
-        const today = new Date().toISOString().split("T")[0];
+        const today = getLocalDateKey();
         const rec = state.analytics.completionHistory.find((r) => r.date === today);
         if (rec && rec.completed > 0) {
           rec.completed = Math.max(0, rec.completed - 1);
@@ -572,6 +585,7 @@ const tasksSlice = createSlice({
           // increment undone counter
           rec.undone = (rec.undone || 0) + 1;
         }
+        refreshStreaks(state.analytics);
       }
       t.completed = false;
       t.undoneReason = reason;
@@ -625,8 +639,8 @@ const tasksSlice = createSlice({
       state.settings = { ...state.settings, ...action.payload };
     },
     // Analytics
-    recordCompletion(state, action: PayloadAction<String>) {
-      const today = new Date().toISOString().split("T")[0];
+    recordCompletion(state, action: PayloadAction<string>) {
+      const today = getLocalDateKey();
       let record = state.analytics.completionHistory.find(
         (r) => r.date === today,
       );
@@ -642,22 +656,7 @@ const tasksSlice = createSlice({
           (record.categories[task.category] || 0) + 1;
       }
 
-      // Update streak
-      const yesterday = new Date(Date.now() - 86400000)
-        .toISOString()
-        .split("T")[0];
-      if (
-        state.analytics.streaks.lastCompletionDate === yesterday ||
-        !state.analytics.streaks.lastCompletionDate
-      ) {
-        state.analytics.streaks.current += 1;
-        if (state.analytics.streaks.current > state.analytics.streaks.longest) {
-          state.analytics.streaks.longest = state.analytics.streaks.current;
-        }
-      } else if (state.analytics.streaks.lastCompletionDate !== today) {
-        state.analytics.streaks.current = 1;
-      }
-      state.analytics.streaks.lastCompletionDate = today;
+      refreshStreaks(state.analytics);
     },
     //Recurring tasks
     processRecurring(state) {

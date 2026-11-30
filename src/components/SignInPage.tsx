@@ -69,7 +69,7 @@ export default function SignInPage() {
         overflow: "hidden",
         p: 2,
         background:
-          "linear-gradient(180deg,#071033 0%,#081026 35%,#071936 100%)",
+          "linear-gradient(145deg,#F7F7FB 0%,#EEF0FA 55%,#F5F7F8 100%)",
       }}
     >
       {/* decorative floating shapes */}
@@ -82,7 +82,7 @@ export default function SignInPage() {
           top: -60,
           zIndex: 0,
           filter: "blur(36px)",
-          opacity: 0.75,
+          opacity: 0.2,
         }}
         animate={{ rotate: 360 }}
         transition={{ repeat: Infinity, duration: 40, ease: "linear" }}
@@ -112,7 +112,7 @@ export default function SignInPage() {
           bottom: -80,
           zIndex: 0,
           filter: "blur(20px)",
-          opacity: 0.5,
+          opacity: 0.2,
         }}
         animate={{ y: [0, -18, 0] }}
         transition={{ repeat: Infinity, duration: 6, ease: "easeInOut" }}
@@ -144,15 +144,16 @@ export default function SignInPage() {
           transition={{ duration: 0.5 }}
         >
           <Paper
-            elevation={12}
+            elevation={0}
             sx={{
-              width: { xs: "100%", sm: 640 },
+              width: { xs: "100%", sm: 820 },
               p: { xs: 3, md: 5 },
-              borderRadius: 3,
-              bgcolor: "rgba(255,255,255,0.06)",
-              color: "white",
-              backdropFilter: "blur(8px)",
-              border: "1px solid rgba(255,255,255,0.06)",
+              borderRadius: 4,
+              bgcolor: "rgba(255,255,255,0.86)",
+              color: "#252735",
+              backdropFilter: "blur(18px)",
+              border: "1px solid rgba(255,255,255,0.9)",
+              boxShadow: "0 30px 90px rgba(48,52,84,0.12)",
             }}
           >
             <Box sx={{ display: "flex", alignItems: "center", gap: 2, mb: 2 }}>
@@ -168,7 +169,7 @@ export default function SignInPage() {
               >
                 <img
                   src={logo}
-                  alt="To-Do logo"
+                  alt="daymark logo"
                   style={{ width: 44, height: 44, display: "block" }}
                 />
               </Box>
@@ -176,13 +177,13 @@ export default function SignInPage() {
                 <Typography
                   variant="h5"
                   component="h1"
-                  sx={{ fontWeight: 700, color: "white" }}
+                  sx={{ fontWeight: 750, color: "#252735", letterSpacing: "-0.04em" }}
                 >
-                  To‑Do
+                  daymark
                 </Typography>
                 <Typography
                   variant="body2"
-                  sx={{ color: "rgba(255,255,255,0.72)" }}
+                  sx={{ color: "#747887" }}
                 >
                   Organize your day — beautifully.
                 </Typography>
@@ -218,10 +219,10 @@ export default function SignInPage() {
                       e.key === "Enter" && canSubmit && submit()
                     }
                     InputLabelProps={{
-                      style: { color: "rgba(255,255,255,0.9)" },
+                      style: { color: "#656979" },
                     }}
                     inputProps={{
-                      style: { color: "white" },
+                      style: { color: "#252735" },
                       "aria-label": "email",
                     }}
                     helperText={
@@ -230,7 +231,7 @@ export default function SignInPage() {
                     error={!isEmailValid && email.length > 0}
                     sx={{
                       mb: 2,
-                      bgcolor: "rgba(255,255,255,0.02)",
+                      bgcolor: "rgba(255,255,255,0.82)",
                       borderRadius: 1,
                       "& .MuiOutlinedInput-root.Mui-focused": {
                         boxShadow: "0 8px 30px rgba(123,97,255,0.14)",
@@ -248,10 +249,10 @@ export default function SignInPage() {
                       e.key === "Enter" && canSubmit && submit()
                     }
                     InputLabelProps={{
-                      style: { color: "rgba(255,255,255,0.9)" },
+                      style: { color: "#656979" },
                     }}
                     inputProps={{
-                      style: { color: "white" },
+                      style: { color: "#252735" },
                       "aria-label": "password",
                     }}
                     helperText={
@@ -264,7 +265,7 @@ export default function SignInPage() {
                     }
                     sx={{
                       mb: 2,
-                      bgcolor: "rgba(255,255,255,0.02)",
+                      bgcolor: "rgba(255,255,255,0.82)",
                       borderRadius: 1,
                       "& .MuiOutlinedInput-root.Mui-focused": {
                         boxShadow: "0 8px 30px rgba(0,212,255,0.12)",
@@ -285,7 +286,7 @@ export default function SignInPage() {
                       sx={{
                         py: 1.5,
                         fontWeight: 700,
-                        background: "linear-gradient(90deg,#7b61ff,#00d4ff)",
+                        background: "linear-gradient(100deg,#6257D9,#7D8FE3)",
                         color: "white",
                         boxShadow: "0 8px 28px rgba(0,0,0,0.24)",
                         "&:hover": { filter: "brightness(1.05)" },
@@ -305,7 +306,7 @@ export default function SignInPage() {
                     <Typography
                       variant="body2"
                       component="span"
-                      sx={{ color: "rgba(255,255,255,0.7)" }}
+                      sx={{ color: "#747887" }}
                     >
                       {mode === "signin"
                         ? "Don't have an account?"
@@ -315,7 +316,7 @@ export default function SignInPage() {
                       onClick={() =>
                         setMode(mode === "signin" ? "signup" : "signin")
                       }
-                      sx={{ ml: 1, color: "white" }}
+                      sx={{ ml: 1, color: "primary.main" }}
                     >
                       {mode === "signin" ? "Create one" : "Sign in"}
                     </Button>
@@ -334,12 +335,13 @@ export default function SignInPage() {
                     sx={{
                       p: 2,
                       borderRadius: 2,
-                      bgcolor: "rgba(255,255,255,0.02)",
+                      bgcolor: "rgba(255,255,255,0.72)",
+                      border: "1px solid rgba(98,87,217,0.09)",
                     }}
                   >
                     <Typography
                       variant="subtitle1"
-                      sx={{ mb: 1, color: "white", fontWeight: 700 }}
+                      sx={{ mb: 1, color: "#252735", fontWeight: 700 }}
                     >
                       Quick sign in
                     </Typography>
@@ -350,8 +352,8 @@ export default function SignInPage() {
                       disabled={loading}
                       sx={{
                         mb: 1,
-                        color: "white",
-                        borderColor: "rgba(255,255,255,0.08)",
+                        color: "#353849",
+                        borderColor: "rgba(98,87,217,0.2)",
                       }}
                     >
                       {loading ? (
@@ -361,13 +363,13 @@ export default function SignInPage() {
                       )}
                     </Button>
                     <Divider
-                      sx={{ borderColor: "rgba(255,255,255,0.06)", my: 1 }}
+                      sx={{ borderColor: "rgba(98,87,217,0.12)", my: 1 }}
                     >
                       or
                     </Divider>
                     <Typography
                       variant="body2"
-                      sx={{ color: "rgba(255,255,255,0.72)" }}
+                      sx={{ color: "#747887" }}
                     >
                       Sign in to sync your tasks with the cloud and access them
                       across devices.

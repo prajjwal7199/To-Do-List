@@ -1,33 +1,41 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { onAuthStateChanged, User } from "firebase/auth";
 import { auth } from "./firebase";
 import SignInPage from "./components/SignInPage";
 import {
-  Container,
-  AppBar,
-  Toolbar,
-  IconButton,
-  Typography,
   Box,
-  Paper,
-  Switch,
-  Tabs,
-  Tab,
-  InputBase,
-  ThemeProvider,
+  Button,
+  Container,
+  CssBaseline,
   Dialog,
-  DialogTitle,
   DialogContent,
-  Fab,
+  DialogTitle,
+  IconButton,
+  InputBase,
+  LinearProgress,
+  Paper,
+  ThemeProvider,
   Tooltip,
+  Typography,
 } from "@mui/material";
 import { useDispatch, useSelector } from "react-redux";
 import { processRecurring, unlockTask } from "./redux/slices/tasksSlice";
-import MenuIcon from "@mui/icons-material/Menu";
+import TaskAltRoundedIcon from "@mui/icons-material/TaskAltRounded";
+import CalendarMonthRoundedIcon from "@mui/icons-material/CalendarMonthRounded";
+import GridViewRoundedIcon from "@mui/icons-material/GridViewRounded";
+import InsightsRoundedIcon from "@mui/icons-material/InsightsRounded";
+import EventAvailableRoundedIcon from "@mui/icons-material/EventAvailableRounded";
+import HistoryRoundedIcon from "@mui/icons-material/HistoryRounded";
 import Inventory2OutlinedIcon from "@mui/icons-material/Inventory2Outlined";
-import AuthButton from "./components/AuthButton";
-import SearchIcon from "@mui/icons-material/Search";
-import { motion, AnimatePresence } from "framer-motion";
+import SellOutlinedIcon from "@mui/icons-material/SellOutlined";
+import SearchRoundedIcon from "@mui/icons-material/SearchRounded";
+import LightModeRoundedIcon from "@mui/icons-material/LightModeRounded";
+import DarkModeRoundedIcon from "@mui/icons-material/DarkModeRounded";
+import FullscreenRoundedIcon from "@mui/icons-material/FullscreenRounded";
+import FullscreenExitRoundedIcon from "@mui/icons-material/FullscreenExitRounded";
+import AppsRoundedIcon from "@mui/icons-material/AppsRounded";
+import LocalFireDepartmentRoundedIcon from "@mui/icons-material/LocalFireDepartmentRounded";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { LocalizationProvider } from "@mui/x-date-pickers/LocalizationProvider";
 import { AdapterDateFns } from "@mui/x-date-pickers/AdapterDateFns";
 import DateTaskList from "./components/DateTaskList";
@@ -41,271 +49,621 @@ import CalendarView from "./components/CalendarView";
 import AnalyticsDashboard from "./components/AnalyticsDashboard";
 import EisenhowerMatrix from "./components/EisenhowerMatrix";
 import CategoryManager from "./components/CategoryManager";
-import { format, parseISO } from "date-fns";
+import { format } from "date-fns";
 import { getTheme } from "./theme";
+import type { Task } from "./types";
+import type { RootState } from "./redux/store";
+import { getStreakStatus } from "./utils/streaks";
+import AuthButton from "./components/AuthButton";
+import CommandPalette, { type CommandAction } from "./components/CommandPalette";
+
+type View =
+  | "tasks"
+  | "history"
+  | "schedule"
+  | "backlog"
+  | "calendar"
+  | "analytics"
+  | "matrix"
+  | "categories";
+
+const navigation: {
+  id: View;
+  label: string;
+  icon: React.ReactNode;
+  group: "PLAN" | "REVIEW";
+}[] = [
+  { id: "tasks", label: "My day", icon: <TaskAltRoundedIcon />, group: "PLAN" },
+  { id: "calendar", label: "Calendar", icon: <CalendarMonthRoundedIcon />, group: "PLAN" },
+  { id: "schedule", label: "Schedule", icon: <EventAvailableRoundedIcon />, group: "PLAN" },
+  { id: "matrix", label: "Priority matrix", icon: <GridViewRoundedIcon />, group: "PLAN" },
+  { id: "backlog", label: "Backlog", icon: <Inventory2OutlinedIcon />, group: "PLAN" },
+  { id: "analytics", label: "Insights", icon: <InsightsRoundedIcon />, group: "REVIEW" },
+  { id: "history", label: "History", icon: <HistoryRoundedIcon />, group: "REVIEW" },
+  { id: "categories", label: "Categories", icon: <SellOutlinedIcon />, group: "REVIEW" },
+];
+
+const viewCopy: Record<View, { title: string; description: string }> = {
+  tasks: { title: "Your day, in focus.", description: "Make room for what matters today." },
+  calendar: { title: "See the bigger picture.", description: "Your plans, laid out across the calendar." },
+  schedule: { title: "Shape your schedule.", description: "Give your tasks a time and a place." },
+  matrix: { title: "Choose what matters.", description: "Sort priorities by urgency and impact." },
+  backlog: { title: "Ideas for later.", description: "Keep long-term tasks out of today’s way." },
+  analytics: { title: "Progress, made visible.", description: "A thoughtful look at how you’re moving forward." },
+  history: { title: "Look how far you’ve come.", description: "A record of the things you’ve completed." },
+  categories: { title: "Make it yours.", description: "Organize your work with personal categories." },
+};
+
+function NavigationButton({
+  item,
+  selected,
+  onClick,
+  compact = false,
+}: {
+  item: (typeof navigation)[number];
+  selected: boolean;
+  onClick: () => void;
+  compact?: boolean;
+}) {
+  return (
+    <Button
+      onClick={onClick}
+      aria-current={selected ? "page" : undefined}
+      startIcon={item.icon}
+      sx={{
+        justifyContent: "flex-start",
+        minWidth: compact ? "auto" : 0,
+        px: compact ? 1.5 : 1.75,
+        py: 1.15,
+        borderRadius: 2.5,
+        whiteSpace: "nowrap",
+        color: selected ? "primary.main" : "text.secondary",
+        bgcolor: selected ? "rgba(98,87,217,0.10)" : "transparent",
+        fontWeight: selected ? 700 : 550,
+        "& .MuiButton-startIcon": { mr: compact ? 0.8 : 1.5 },
+        "& .MuiSvgIcon-root": { fontSize: 20 },
+        "&:hover": { bgcolor: selected ? "rgba(98,87,217,0.14)" : "action.hover" },
+      }}
+    >
+      {item.label}
+    </Button>
+  );
+}
+
+function PipCompanion({ completed, total }: { completed: number; total: number }) {
+  const reduceMotion = useReducedMotion();
+  const isComplete = total > 0 && completed === total;
+  const mouth = isComplete
+    ? "M25 39 Q32 48 39 39"
+    : completed > 0
+      ? "M27 40 Q32 44 37 40"
+      : "M28 40 Q32 42 36 40";
+
+  return (
+    <motion.div
+      className="pip-character"
+      aria-hidden="true"
+      animate={reduceMotion ? undefined : { y: [0, -3, 0], rotate: [0, 1, 0] }}
+      transition={reduceMotion ? undefined : { duration: 3.2, repeat: Infinity, ease: "easeInOut" }}
+    >
+      <svg viewBox="0 0 64 64" width="54" height="54" role="presentation">
+        <defs>
+          <linearGradient id="pip-fill" x1="0" x2="1" y1="0" y2="1">
+            <stop offset="0%" stopColor="#A99FFF" />
+            <stop offset="100%" stopColor="#6D86D9" />
+          </linearGradient>
+        </defs>
+        <path
+          d="M32 12c-12 0-22 8-22 20 0 11 8 20 22 20s22-9 22-20c0-12-10-20-22-20Z"
+          fill="url(#pip-fill)"
+        />
+        <path d="M31 14c-1-6 2-10 8-11-1 6-4 9-8 11Z" fill="#68B99E" />
+        <circle cx="25" cy="33" r="2" fill="#292749" />
+        <circle cx="39" cy="33" r="2" fill="#292749" />
+        <circle cx="19" cy="38" r="2.5" fill="#F2A5B9" opacity=".8" />
+        <circle cx="45" cy="38" r="2.5" fill="#F2A5B9" opacity=".8" />
+        <path d={mouth} fill="none" stroke="#292749" strokeLinecap="round" strokeWidth="2" />
+        {isComplete && (
+          <path d="m52 8 1.4 3.6L57 13l-3.6 1.4L52 18l-1.4-3.6L47 13l3.6-1.4L52 8Z" fill="#F1BD61" />
+        )}
+      </svg>
+    </motion.div>
+  );
+}
 
 export default function App() {
   const [dark, setDark] = useState(false);
+  const [focusMode, setFocusMode] = useState(false);
   const [user, setUser] = useState<User | null>(auth.currentUser);
+  const [authReady, setAuthReady] = useState(false);
   const [date, setDate] = useState(() => format(new Date(), "yyyy-MM-dd"));
-  const dispatch = useDispatch();
-  const [view, setView] = useState<
-    | "tasks"
-    | "history"
-    | "schedule"
-    | "backlog"
-    | "calendar"
-    | "analytics"
-    | "matrix"
-    | "categories"
-  >("tasks");
+  const [view, setView] = useState<View>("tasks");
   const [bucketOpen, setBucketOpen] = useState(false);
-  const onToggleTheme = () => setDark((d) => !d);
+  const [commandOpen, setCommandOpen] = useState(false);
   const [search, setSearch] = useState("");
-  // Create theme based on dark state
+  const searchRef = useRef<HTMLInputElement>(null);
+  const dispatch = useDispatch();
+  const reduceMotion = useReducedMotion();
   const theme = useMemo(() => getTheme(dark ? "dark" : "light"), [dark]);
 
-  const rawTasks = useSelector((s: any) => s.tasks?.items ?? []) as unknown;
-  const tasks: any[] = Array.isArray(rawTasks)
-    ? (rawTasks as any[])
-    : Object.values(rawTasks as Record<string, any>);
-  React.useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (u) => setUser(u));
-    return () => unsub();
+  const rawTasks = useSelector(
+    (state: { tasks?: { items?: unknown } }) => state.tasks?.items ?? [],
+  );
+  const streaks = useSelector((state: RootState) => state.tasks.analytics.streaks);
+  const streakStatus = getStreakStatus(streaks);
+  const tasks: Task[] = Array.isArray(rawTasks)
+    ? (rawTasks as Task[])
+    : Object.values(rawTasks as Record<string, Task>);
+  const selectedDayTasks = tasks.filter((task) => task.date === date);
+  const completedToday = selectedDayTasks.filter((task) => task.completed).length;
+  const dailyProgress = selectedDayTasks.length
+    ? Math.round((completedToday / selectedDayTasks.length) * 100)
+    : 0;
+  const pipMessage =
+    selectedDayTasks.length === 0
+      ? "Ready when you are. Small steps count."
+      : dailyProgress === 100
+        ? "You showed up for yourself. Lovely work."
+        : dailyProgress >= 60
+          ? "Look at you, finding your flow."
+          : completedToday > 0
+            ? "Every little win adds up."
+            : "Start with one small win.";
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
+      setUser(nextUser);
+      setAuthReady(true);
+    });
+    return unsubscribe;
   }, []);
-  React.useEffect(() => {
-    // Process recurring tasks as task data changes.
+
+  const selectView = (nextView: View) => {
+    setView(nextView);
+    if (nextView !== "tasks") setFocusMode(false);
+  };
+
+  useEffect(() => {
     dispatch(processRecurring());
   }, [dispatch, tasks]);
 
-  // Global unlock scheduler: checks for tasks whose `availableAt` has passed,
-  // dispatches `unlockTask`, and shows a notification + sound.
-  React.useEffect(() => {
-    const speakUnlock = (title: string) => {
-      try {
-        const synth = window.speechSynthesis;
-        if (!synth) return;
-        const text = `Time's up. The task "${title}" is available now. Get up!`;
-        const utter = new SpeechSynthesisUtterance(text);
-        utter.lang = "en-US";
-        try {
-          synth.cancel();
-        } catch (e) {}
-        synth.speak(utter);
-      } catch (e) {}
+  useEffect(() => {
+    const announceUnlock = (title: string) => {
+      if (!("speechSynthesis" in window)) return;
+      const utterance = new SpeechSynthesisUtterance(
+        `Time's up. The task "${title}" is available now.`,
+      );
+      utterance.lang = "en-US";
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(utterance);
     };
 
-    const showUnlockNotification = (title: string) => {
-      try {
-        if (!("Notification" in window)) return;
-        if (Notification.permission === "granted") {
-          new Notification("Task available", { body: title });
-          return;
-        }
-        if (Notification.permission !== "denied") {
-          Notification.requestPermission().then((perm) => {
-            if (perm === "granted") new Notification("Task available", { body: title });
-          });
-        }
-      } catch (e) {}
+    const notifyUnlock = (title: string) => {
+      if (!("Notification" in window)) return;
+      if (Notification.permission === "granted") {
+        new Notification("Task available", { body: title });
+      } else if (Notification.permission === "default") {
+        void Notification.requestPermission().then((permission) => {
+          if (permission === "granted") {
+            new Notification("Task available", { body: title });
+          }
+        });
+      }
     };
 
-    const id = setInterval(() => {
+    const id = window.setInterval(() => {
       const now = Date.now();
-      for (const t of tasks) {
-        if (t.availableAt && Date.parse(t.availableAt) <= now) {
-          dispatch(unlockTask(t.id));
-          speakUnlock(t.title);
-          showUnlockNotification(t.title);
+      for (const task of tasks) {
+        if (task.availableAt && Date.parse(task.availableAt) <= now) {
+          dispatch(unlockTask(task.id));
+          announceUnlock(task.title);
+          notifyUnlock(task.title);
         }
       }
     }, 1000);
-    return () => clearInterval(id);
+    return () => window.clearInterval(id);
   }, [tasks, dispatch]);
-  if (!user) return <SignInPage />;
-  return (
-    <ThemeProvider theme={theme}>
-      <LocalizationProvider dateAdapter={AdapterDateFns}>
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setCommandOpen(true);
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      const typing = target?.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target?.tagName ?? "");
+      if (event.key === "/" && !typing) {
+        event.preventDefault();
+        searchRef.current?.focus();
+      }
+      if (event.key === "Escape" && document.activeElement === searchRef.current) {
+        setSearch("");
+        searchRef.current?.blur();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, []);
+
+  if (!authReady) {
+    return (
+      <ThemeProvider theme={theme}>
+        <CssBaseline />
         <Box
+          role="status"
           sx={{
             minHeight: "100vh",
-            pb: 6,
-            background: dark
-              ? "linear-gradient(180deg, #071033 0%, #081026 40%, #071936 100%)"
-              : "linear-gradient(180deg, #f0f4ff 0%,#e8f0fe 40%, #f5f8ff 100%)",
-            color: "text.primary",
+            display: "grid",
+            placeItems: "center",
+            color: "text.secondary",
+            bgcolor: "background.default",
           }}
         >
-          {/* Glass header with subtle blur and elevated shadow */}
-          <AppBar
-            position="sticky"
-            elevation={0}
+          <Typography variant="body2">Preparing your workspace…</Typography>
+        </Box>
+      </ThemeProvider>
+    );
+  }
+  if (!user) {
+    return (
+      <ThemeProvider theme={theme}>
+        <CssBaseline />
+        <SignInPage />
+      </ThemeProvider>
+    );
+  }
+
+  const currentView = viewCopy[view];
+  const commandActions: CommandAction[] = [
+    ...navigation.map((item) => ({
+      id: `view-${item.id}`,
+      label: item.label,
+      detail: `Go to ${item.label}`,
+      icon: item.icon,
+      run: () => selectView(item.id),
+    })),
+    {
+      id: "search",
+      label: "Search tasks",
+      detail: "Jump to task search",
+      icon: <SearchRoundedIcon />,
+      run: () => searchRef.current?.focus(),
+    },
+    {
+      id: "focus",
+      label: focusMode ? "Exit focus mode" : "Enter focus mode",
+      detail: "Expand the task list and hide distractions",
+      icon: focusMode ? <FullscreenExitRoundedIcon /> : <FullscreenRoundedIcon />,
+      run: () => {
+        setView("tasks");
+        setFocusMode((active) => !active);
+      },
+    },
+    {
+      id: "appearance",
+      label: `Switch to ${dark ? "light" : "dark"} appearance`,
+      detail: "Change the workspace theme",
+      icon: dark ? <LightModeRoundedIcon /> : <DarkModeRoundedIcon />,
+      run: () => setDark((active) => !active),
+    },
+    {
+      id: "task-bucket",
+      label: "Open task bucket",
+      detail: "Browse reusable tasks",
+      icon: <Inventory2OutlinedIcon />,
+      run: () => setBucketOpen(true),
+    },
+  ];
+
+  return (
+    <ThemeProvider theme={theme}>
+      <CssBaseline />
+      <LocalizationProvider dateAdapter={AdapterDateFns}>
+        <Box className="app-shell" sx={{ minHeight: "100vh", color: "text.primary" }}>
+          <Box
+            component="aside"
+            className="desktop-sidebar"
             sx={{
+              width: 252,
+              flexShrink: 0,
+              position: "sticky",
+              top: 0,
+              height: "100vh",
+              display: { xs: "none", md: focusMode ? "none" : "flex" },
+              flexDirection: "column",
+              px: 2,
+              py: 3,
+              borderRight: "1px solid",
+              borderColor: "divider",
               bgcolor: "background.paper",
-              color: "text.primary",
-              backdropFilter: "blur(6px)",
-              py: 1,
             }}
           >
-            <Toolbar
+            <Box sx={{ display: "flex", alignItems: "center", gap: 1.25, px: 1.2, mb: 4 }}>
+              <Box className="brand-mark">
+                <TaskAltRoundedIcon />
+              </Box>
+              <Box>
+                <Typography sx={{ fontWeight: 800, letterSpacing: "-0.04em", lineHeight: 1.1 }}>
+                  daymark
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  A little more in flow
+                </Typography>
+              </Box>
+            </Box>
+
+            {(["PLAN", "REVIEW"] as const).map((group) => (
+              <Box key={group} sx={{ mb: 2.5 }}>
+                <Typography
+                  variant="overline"
+                  sx={{ px: 1.75, color: "text.disabled", fontSize: 10, fontWeight: 800, letterSpacing: "0.12em" }}
+                >
+                  {group === "PLAN" ? "YOUR SPACE" : "REFLECT"}
+                </Typography>
+                <Box component="nav" aria-label={group === "PLAN" ? "Workspace" : "Reflection"} sx={{ display: "grid", gap: 0.35, mt: 0.6 }}>
+                  {navigation.filter((item) => item.group === group).map((item) => (
+                    <NavigationButton key={item.id} item={item} selected={view === item.id} onClick={() => selectView(item.id)} />
+                  ))}
+                </Box>
+              </Box>
+            ))}
+
+            <Box sx={{ mt: "auto", px: 0.6 }}>
+              <Paper className="sidebar-note" elevation={0} sx={{ p: 2, borderRadius: 3.5 }}>
+                <Box sx={{ display: "flex", alignItems: "center", gap: 1.2 }}>
+                  <PipCompanion completed={completedToday} total={selectedDayTasks.length} />
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography variant="caption" sx={{ color: "primary.main", fontWeight: 800, letterSpacing: "0.08em" }}>
+                      PIP · YOUR PROGRESS BUDDY
+                    </Typography>
+                    <Typography role="status" aria-live="polite" variant="body2" sx={{ mt: 0.45, fontWeight: 650, lineHeight: 1.45 }}>
+                      {pipMessage}
+                    </Typography>
+                  </Box>
+                </Box>
+                <LinearProgress
+                  variant="determinate"
+                  value={dailyProgress}
+                  sx={{
+                    mt: 1.5,
+                    height: 5,
+                    borderRadius: 99,
+                    bgcolor: "rgba(98,87,217,0.12)",
+                    "& .MuiLinearProgress-bar": {
+                      borderRadius: 99,
+                      background: "linear-gradient(90deg,#766be5,#65b9a2)",
+                    },
+                  }}
+                />
+                <Box sx={{ display: "flex", justifyContent: "space-between", mt: 0.6 }}>
+                  <Typography variant="caption" color="text.secondary">
+                    {completedToday} of {selectedDayTasks.length} complete
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700 }}>
+                    {dailyProgress}%
+                  </Typography>
+                </Box>
+              </Paper>
+            </Box>
+          </Box>
+
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Box
+              component="header"
+              className="topbar"
               sx={{
-                mx: { xs: 1, md: 4 },
-                bgcolor: "transparent",
+                position: "sticky",
+                top: 0,
+                zIndex: (t) => t.zIndex.appBar,
                 display: "flex",
-                gap: 2,
+                alignItems: "center",
+                gap: { xs: 0.5, sm: 2 },
+                px: { xs: 1.5, sm: 3, lg: 5 },
+                py: 1.4,
+                borderBottom: "1px solid",
+                borderColor: "divider",
+                bgcolor: "background.default",
               }}
             >
-              <IconButton
-                edge="start"
-                color="inherit"
-                aria-label="menu"
-                sx={{ mr: 1, bgcolor: "rgba(255,255,255,0.04)" }}
-              >
-                <MenuIcon />
-              </IconButton>
-              <Typography
-                variant="h6"
-                sx={{ flex: 1, fontWeight: 700 }}
-                component="h1"
-              >
-                To-Dо
-              </Typography>
-
+              <Box sx={{ display: { xs: "flex", md: "none" }, alignItems: "center", gap: 1, mr: "auto" }}>
+                <Box className="brand-mark brand-mark-small">
+                  <TaskAltRoundedIcon />
+                </Box>
+                <Typography sx={{ fontWeight: 800, letterSpacing: "-0.04em" }}>daymark</Typography>
+              </Box>
               <Box
                 component="label"
                 htmlFor="header-search"
+                className="search-field"
                 sx={{
-                  display: "flex",
+                  display: { xs: "none", sm: "flex" },
                   alignItems: "center",
                   gap: 1,
+                  px: 1.35,
+                  py: 0.9,
+                  width: "min(100%, 340px)",
+                  border: "1px solid",
+                  borderColor: "divider",
+                  borderRadius: 2.5,
                   bgcolor: "background.paper",
-                  px: 1,
-                  py: 0.5,
-                  borderRadius: 8,
-                  flex: 0.5,
-                  maxWidth: 420,
+                  transition: "border-color 160ms ease, box-shadow 160ms ease",
                 }}
               >
-                <SearchIcon fontSize="small" color="inherit" />
+                <SearchRoundedIcon fontSize="small" sx={{ color: "text.secondary" }} />
                 <InputBase
                   id="header-search"
+                  inputRef={searchRef}
                   value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Quick search tasks"
-                  inputProps={{ "aria-label": "search tasks" }}
-                  sx={{ ml: 1, flex: 1 }}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Search your tasks"
+                  inputProps={{ "aria-label": "Search tasks" }}
+                  sx={{ flex: 1, fontSize: 13.5 }}
                 />
+                <Typography className="keyboard-hint" variant="caption">/</Typography>
               </Box>
-              <Typography variant="body2" sx={{ ml: 1, mr: 1 }}>
-                Dark
+              <Tooltip title="Open Command Center · Ctrl/⌘ K">
+                <IconButton
+                  aria-label="Open Command Center"
+                  aria-keyshortcuts="Control+K Meta+K"
+                  onClick={() => setCommandOpen(true)}
+                  sx={{ color: "text.secondary", border: "1px solid", borderColor: "divider" }}
+                >
+                  <AppsRoundedIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+              {view === "tasks" && (
+                <Tooltip title={focusMode ? "Exit focus mode" : "Focus on your tasks"}>
+                  <IconButton
+                    aria-label={focusMode ? "Exit focus mode" : "Enter focus mode"}
+                    aria-pressed={focusMode}
+                    onClick={() => setFocusMode((active) => !active)}
+                    sx={{
+                      display: { xs: "none", sm: "inline-flex" },
+                      color: focusMode ? "primary.main" : "text.secondary",
+                      border: "1px solid",
+                      borderColor: focusMode ? "primary.main" : "divider",
+                      bgcolor: focusMode ? "rgba(98,87,217,0.08)" : "transparent",
+                    }}
+                  >
+                    {focusMode ? <FullscreenExitRoundedIcon fontSize="small" /> : <FullscreenRoundedIcon fontSize="small" />}
+                  </IconButton>
+                </Tooltip>
+              )}
+              <Tooltip
+                title={
+                  streakStatus.isExtendedToday
+                    ? `${streakStatus.count} ${streakStatus.count === 1 ? "day" : "days"} in a row — today's streak is complete.`
+                    : streakStatus.count > 0
+                      ? `${streakStatus.count} ${streakStatus.count === 1 ? "day" : "days"} in a row. Complete one task today to keep it going.`
+                      : "Complete one task today to start a streak."
+                }
+              >
+                <Box
+                  className={`streak-pill${streakStatus.isExtendedToday ? " is-lit" : ""}`}
+                  role="status"
+                  aria-live="polite"
+                  aria-label={
+                    streakStatus.isExtendedToday
+                      ? `${streakStatus.count} day streak extended today`
+                      : `${streakStatus.count} day streak. Complete a task today to extend it`
+                  }
+                  sx={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 0.55,
+                    flexShrink: 0,
+                    px: { xs: 0.85, sm: 1.1 },
+                    py: 0.65,
+                    border: "1px solid",
+                    borderColor: "divider",
+                    borderRadius: 99,
+                    color: "text.secondary",
+                    fontSize: 12,
+                    fontWeight: 750,
+                    fontVariantNumeric: "tabular-nums",
+                    lineHeight: 1,
+                    transition: "background-color 220ms ease, border-color 220ms ease",
+                  }}
+                >
+                  <Box className="streak-flame" aria-hidden="true">
+                    <LocalFireDepartmentRoundedIcon sx={{ fontSize: 18 }} />
+                  </Box>
+                  <AnimatePresence mode="wait" initial={false}>
+                    <motion.span
+                      key={streakStatus.count}
+                      initial={reduceMotion ? false : { opacity: 0, y: 5, scale: 0.85 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={reduceMotion ? undefined : { opacity: 0, y: -5, scale: 0.85 }}
+                      transition={{ duration: reduceMotion ? 0 : 0.18, ease: "easeOut" }}
+                    >
+                      {streakStatus.count}
+                    </motion.span>
+                  </AnimatePresence>
+                  <Typography
+                    className="streak-days"
+                    component="span"
+                    variant="caption"
+                    sx={{ fontWeight: 700, lineHeight: 1 }}
+                  >
+                    {streakStatus.count === 1 ? "day" : "days"}
+                  </Typography>
+                </Box>
+              </Tooltip>
+              <Box sx={{ flex: 1 }} />
+              <Typography
+                variant="body2"
+                color="text.secondary"
+                sx={{ display: { xs: "none", lg: "block" }, whiteSpace: "nowrap" }}
+              >
+                {format(new Date(), "EEEE, MMMM d")}
               </Typography>
-              <Switch
-                checked={dark}
-                onChange={onToggleTheme}
-                inputProps={{ "aria-label": "toggle theme" }}
-              />
-              <AuthButton />
-            </Toolbar>
-          </AppBar>
+              <Tooltip title={dark ? "Switch to light appearance" : "Switch to dark appearance"}>
+                <IconButton
+                  aria-label={dark ? "Switch to light appearance" : "Switch to dark appearance"}
+                  onClick={() => setDark((value) => !value)}
+                  sx={{ color: "text.secondary", border: "1px solid", borderColor: "divider" }}
+                >
+                  {dark ? <LightModeRoundedIcon fontSize="small" /> : <DarkModeRoundedIcon fontSize="small" />}
+                </IconButton>
+              </Tooltip>
+              <Box className="topbar-auth">
+                <AuthButton />
+              </Box>
+            </Box>
 
-          <Container sx={{ py: 4, maxWidth: { xs: "100%", md: "lg" } }}>
-            <Paper
+            <Box
+              component="nav"
+              aria-label="Main navigation"
+              className="mobile-navigation"
               sx={{
-                p: { xs: 2, md: 3 },
-                borderRadius: 16,
-                bgcolor: (t) =>
-                  t.palette.mode === "dark"
-                    ? "rgba(255,255,255,0.02)"
-                    : "background.paper",
-                boxShadow: "0 14px 40px rgba(2,6,23,0.5)",
+                display: { xs: "flex", md: focusMode ? "flex" : "none" },
+                gap: 0.6,
+                px: 2,
+                py: 1.2,
+                overflowX: "auto",
+                borderBottom: "1px solid",
+                borderColor: "divider",
               }}
             >
-              <Box>
-                <Tabs
-                  value={view}
-                  onChange={(_, v) => setView(v as any)}
-                  aria-label="primary views"
-                  variant="scrollable"
-                  scrollButtons="auto"
-                  sx={{ mb: 2 }}
-                >
-                  <Tab 
-                  value="tasks" label="Tasks" aria-controls="panel-tasks"
-                  />
-                  <Tab
-                    value="calendar"
-                    label="Calendar"
-                    aria-controls="panel-calendar"
-                  />
-                  <Tab
-                    value="matrix"
-                    label="Matrix"
-                    aria-controls="panel-matrix"
-                  />
-                  <Tab
-                    value="analytics"
-                    label="Analytics"
-                    aria-controls="panel-analytics"
-                  />
-                  <Tab
-                    value="schedule"
-                    label="Schedule"
-                    aria-controls="panel-schedule"
-                  />
-                  <Tab
-                    value="history"
-                    label="History"
-                    aria-controls="panel-history"
-                  />
-                  <Tab
-                    value="backlog"
-                    label="Backlog"
-                    aria-controls="panel-backlog"
-                  />
-                  <Tab
-                    value="categories"
-                    label="Categories"
-                    aria-controls="panel-categories"
-                  />
-                </Tabs>
+              {navigation.map((item) => (
+                <NavigationButton key={item.id} item={item} selected={view === item.id} onClick={() => selectView(item.id)} compact />
+              ))}
+            </Box>
 
-                <AnimatePresence mode="wait">
-                  <motion.div
-                    key={view}
-                    initial={{ opacity: 0, y: 8 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -6 }}
-                    transition={{ duration: 0.28 }}
-                  >
-                    <Box
-                      sx={{
-                        display: "flex",
-                        flexDirection: { xs: "column", md: "row" },
-                        gap: 3,
-                        mt: 1,
-                      }}
-                    >
-                      <Box sx={{ flex: 1 }}>
-                        <Box
-                          sx={{
-                            mb: 2,
-                            display: "flex",
-                            justifyContent: "space-between",
-                            alignItems: "center",
-                          }}
-                        >
-                          <Typography variant="h6" component="h2">
-                            {view === "tasks"
-                                ? `Tasks for ${format(parseISO(date), "PPP")}`
-                                          : view === "history"
-                                            ? "History"
-                                              : ""}
-                          </Typography>
-                        </Box>
+            <Container maxWidth={false} sx={{ maxWidth: 1500, px: { xs: 2, sm: 3, lg: 5 }, py: { xs: 3, md: 4.5 } }}>
+              <Box sx={{ mb: 3.5 }}>
+                <Typography variant="overline" sx={{ color: "primary.main", fontWeight: 800, letterSpacing: "0.12em" }}>
+                  {view === "tasks" ? "YOUR WORKSPACE" : navigation.find((item) => item.id === view)?.label}
+                </Typography>
+                <Typography component="h1" variant="h4" sx={{ mt: 0.35, fontWeight: 750, letterSpacing: "-0.045em" }}>
+                  {currentView.title}
+                </Typography>
+                <Typography color="text.secondary" sx={{ mt: 0.6 }}>
+                  {currentView.description}
+                </Typography>
+              </Box>
+
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={view}
+                  layout={!reduceMotion}
+                  initial={reduceMotion ? false : { opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={reduceMotion ? undefined : { opacity: 0, y: -6 }}
+                  transition={
+                    reduceMotion
+                      ? { duration: 0 }
+                      : { duration: 0.22, ease: "easeOut", layout: { duration: 0.32, ease: "easeInOut" } }
+                  }
+                >
+                  <Box sx={{ display: "flex", flexDirection: { xs: "column", xl: "row" }, alignItems: "flex-start", gap: 3 }}>
+                    <motion.div layout={!reduceMotion} style={{ flex: 1, minWidth: 0, width: "100%" }}>
+                      <Paper className="workspace-panel" elevation={0} sx={{ minWidth: 0, width: "100%", p: { xs: 2, sm: 3 }, borderRadius: 4 }}>
                         {view === "tasks" ? (
-                          <DateTaskList date={date} search={search} onDateChange={(d: string) => setDate(d)} />
+                          <DateTaskList date={date} search={search} onDateChange={setDate} />
                         ) : view === "calendar" ? (
-                          <CalendarView onDateChange={(d: string) => setDate(d)} />
+                          <CalendarView onDateChange={setDate} />
                         ) : view === "matrix" ? (
                           <EisenhowerMatrix />
                         ) : view === "analytics" ? (
@@ -319,90 +677,57 @@ export default function App() {
                         ) : (
                           <Backlog />
                         )}
-                      </Box>
-                      <Box
-                        sx={{
-                          width: { xs: "100%", md: 360 },
-                          display: "flex",
-                          flexDirection: "column",
-                          gap: 2,
-                        }}
-                      >
-                        {view === 'tasks' && (
-                          <SummaryPanel />
-                        )}
-                        <Paper sx={{ p: 2, borderRadius: 12 }} elevation={0}>
-                          <ProductivityMeter date={view === 'tasks' ? date : undefined} />
-                        </Paper>
-                      </Box>
+                      </Paper>
+                    </motion.div>
+                    <Box sx={{ width: { xs: "100%", xl: 318 }, display: focusMode ? "none" : "flex", flexDirection: "column", gap: 2, position: { xl: "sticky" }, top: { xl: 92 } }}>
+                      {view === "tasks" && <SummaryPanel />}
+                      <Paper className="productivity-panel" elevation={0} sx={{ p: 2.5, borderRadius: 3.5 }}>
+                        <ProductivityMeter date={view === "tasks" ? date : undefined} />
+                      </Paper>
                     </Box>
-                  </motion.div>
-                </AnimatePresence>
-              </Box>
-            </Paper>
-          </Container>
-          <Tooltip title="Open your global task bucket" placement="left">
-            <Fab
-              variant="extended"
-              color="secondary"
-              aria-label="open task bucket"
+                  </Box>
+                </motion.div>
+              </AnimatePresence>
+            </Container>
+          </Box>
+
+          <Tooltip title="Open your task bucket" placement="left">
+            <Button
+              variant="contained"
               onClick={() => setBucketOpen(true)}
+              startIcon={<Inventory2OutlinedIcon />}
+              className="bucket-fab"
               sx={{
                 position: "fixed",
-                right: { xs: 16, sm: 28 },
-                bottom: { xs: 16, sm: 28 },
+                right: { xs: 16, sm: 30 },
+                bottom: { xs: 16, sm: 30 },
                 zIndex: (t) => t.zIndex.modal - 1,
-                borderRadius: 4,
-                px: 2.25,
-                fontWeight: 800,
-                textTransform: "none",
-                boxShadow: "0 12px 32px rgba(0, 212, 255, 0.3)",
-                transition: "transform 180ms ease, box-shadow 180ms ease",
-                "&:hover": {
-                  transform: "translateY(-3px) scale(1.02)",
-                  boxShadow: "0 16px 38px rgba(0, 212, 255, 0.4)",
-                },
+                borderRadius: 3,
+                px: 2,
+                py: 1.35,
+                boxShadow: "0 10px 28px rgba(83, 75, 220, 0.28)",
+                "&:hover": { transform: "translateY(-2px)", boxShadow: "0 14px 34px rgba(83, 75, 220, 0.34)" },
               }}
             >
-              <Inventory2OutlinedIcon sx={{ mr: 1 }} />
-              Task Bucket
-            </Fab>
+              Task bucket
+            </Button>
           </Tooltip>
-          <Dialog
-            open={bucketOpen}
-            onClose={() => setBucketOpen(false)}
-            fullWidth
-            maxWidth="md"
-            PaperProps={{
-              sx: {
-                borderRadius: { xs: 3, sm: 5 },
-                maxHeight: "90vh",
-              },
-            }}
-          >
-            <DialogTitle
-              sx={{
-                pb: 1,
-                background:
-                  "linear-gradient(110deg, rgba(123,97,255,0.12), rgba(0,212,255,0.1))",
-                fontWeight: 800,
-              }}
-            >
-              Your global task bucket
-              <Typography
-                component="p"
-                variant="body2"
-                color="text.secondary"
-                sx={{ mt: 0.5, mb: 0 }}
-              >
-                Save reusable tasks here, then import them into any day when
-                you are ready.
+          <Dialog open={bucketOpen} onClose={() => setBucketOpen(false)} fullWidth maxWidth="md" PaperProps={{ sx: { borderRadius: 4, maxHeight: "90vh" } }}>
+            <DialogTitle sx={{ pb: 1, fontWeight: 750 }}>
+              Your task bucket
+              <Typography component="p" variant="body2" color="text.secondary" sx={{ mt: 0.5, mb: 0 }}>
+                Keep reusable tasks here, then bring them into any day when you’re ready.
               </Typography>
             </DialogTitle>
             <DialogContent dividers sx={{ p: { xs: 2, sm: 3 } }}>
               <TaskBucket />
             </DialogContent>
           </Dialog>
+          <CommandPalette
+            open={commandOpen}
+            actions={commandActions}
+            onClose={() => setCommandOpen(false)}
+          />
         </Box>
       </LocalizationProvider>
     </ThemeProvider>

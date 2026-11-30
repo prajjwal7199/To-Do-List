@@ -16,6 +16,7 @@ import {
   ListItemText,
   Menu,
   MenuItem,
+  Paper,
   Select,
   Snackbar,
   TextField,
@@ -170,7 +171,7 @@ export default function DateTaskList({ date, search, onDateChange }: Props) {
     if (!selectedDate) return [] as [string, Task[]][];
     const selectedStr = fmt(selectedDate, "yyyy-MM-dd");
     const q = search ? search.toLowerCase() : "";
-    const filtered = tasks.filter((t) => t.date && !t.dependsOn).filter((t) => {
+    const filtered = tasks.filter((t) => t.date).filter((t) => {
       if (q && q.trim()) {
         const s = (t.title || "") + " " + (t.description || "");
         if (!s.toLowerCase().includes(q)) return false;
@@ -224,7 +225,15 @@ export default function DateTaskList({ date, search, onDateChange }: Props) {
 
   return (
     <Box>
-      <Box sx={{ display: "flex", gap: 1, mb: 2, alignItems: "center" }}>
+      <Box
+        sx={{
+          display: "flex",
+          gap: 1.25,
+          mb: 2,
+          alignItems: "center",
+          flexWrap: "wrap",
+        }}
+      >
         <DatePicker
           label="Date"
           value={selectedDate}
@@ -237,7 +246,7 @@ export default function DateTaskList({ date, search, onDateChange }: Props) {
               } catch {}
             }
           }}
-          slotProps={{ textField: { size: "small" } }}
+          slotProps={{ textField: { size: "small", sx: { minWidth: 170 } } }}
         />
         <FormControl size="small">
           <InputLabel id="view-mode-label">View</InputLabel>
@@ -437,17 +446,43 @@ export default function DateTaskList({ date, search, onDateChange }: Props) {
           </Button>
         </DialogActions>
       </Dialog>
-      <Box sx={{ display: "flex", gap: 1, mb: 2, alignItems: "center" }}>
+      <Paper
+        elevation={0}
+        sx={{
+          display: "flex",
+          gap: 1,
+          mb: 2.5,
+          p: 1,
+          alignItems: "center",
+          flexWrap: { xs: "wrap", sm: "nowrap" },
+          borderRadius: 3,
+          border: "1px solid",
+          borderColor: "divider",
+          bgcolor: "background.paper",
+          "&:focus-within": {
+            borderColor: "rgba(98,87,217,0.55)",
+            boxShadow: "0 0 0 3px rgba(98,87,217,0.08)",
+          },
+        }}
+      >
         <TextField
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && handleAdd()}
           fullWidth
           size="small"
-          placeholder="New task"
-          sx={{ bgcolor: "rgba(255,255,255,0.02)", borderRadius: 1 }}
+          placeholder="What would you like to get done?"
+          inputProps={{ "aria-label": "New task title" }}
+          sx={{
+            minWidth: 0,
+            flex: { xs: "1 0 100%", sm: 1 },
+            "& .MuiOutlinedInput-notchedOutline": { border: 0 },
+          }}
         />
-        <FormControl size="small" sx={{ minWidth: 140 }}>
+        <FormControl
+          size="small"
+          sx={{ minWidth: { xs: 0, sm: 140 }, flex: { xs: 1, sm: "0 0 auto" } }}
+        >
           <InputLabel id="new-task-category-label">Category</InputLabel>
           <Select
             labelId="new-task-category-label"
@@ -463,58 +498,102 @@ export default function DateTaskList({ date, search, onDateChange }: Props) {
           </Select>
         </FormControl>
         <Tooltip title="Add task">
-          <IconButton color="primary" onClick={handleAdd} aria-label="add task">
-            <AddIcon />
-          </IconButton>
-        </Tooltip>
-      </Box>
-      {grouped.length === 0 ? (
-        <Typography color="text.secondary">
-          No tasks for this date or future dates
-        </Typography>
-      ) : (
-        grouped.map(([d, list]) => (
-          <Box key={d} sx={{ mb: 2 }}>
-            <Typography
-              variant="subtitle2"
-              sx={{ mb: 1, color: "text.primary", fontWeight: 700 }}
+          <span>
+            <Button
+              variant="contained"
+              onClick={handleAdd}
+              disabled={!title.trim()}
+              aria-label="Add task"
+              sx={{ minWidth: { xs: 42, sm: 108 }, px: { xs: 1, sm: 1.5 } }}
             >
-              {isToday(parseISO(d))
-                ? `Today — ${fmt(parseISO(d), "PPP")}`
-                : isTomorrow(parseISO(d))
-                  ? `Tomorrow — ${fmt(parseISO(d), "PPP")}`
-                  : fmt(parseISO(d), "PPP")}
-            </Typography>
-            <TaskList
-              tasks={list}
-              onDelete={(id) => dispatch(deleteTask(id))}
-              onEdit={handleEdit}
-              onToggle={(id) => {
-                const t = list.find((x) => x.id === id);
-                if (
-                  t &&
-                  t.dependsOn &&
-                  t.availableAt &&
-                  new Date(t.availableAt) > new Date()
-                )
-                  return;
-                dispatch(toggleComplete(id));
-              }}
-              onAddSubtask={(taskId, title) =>
-                dispatch(addSubtask({ taskId, title }))
-              }
-              onToggleSubtask={(taskId, subtaskId) =>
-                dispatch(toggleSubtask({ taskId, subtaskId }))
-              }
-              onDeleteSubtask={(taskId, subtaskId) =>
-                dispatch(deleteSubtask({ taskId, subtaskId }))
-              }
-              onEditSubtask={(taskId, subtaskId, title) =>
-                dispatch(editSubtask({ taskId, subtaskId, title }))
-              }
-            />
+              <AddIcon sx={{ display: { xs: "block", sm: "none" } }} />
+              <Box component="span" sx={{ display: { xs: "none", sm: "inline" } }}>
+                Add task
+              </Box>
+            </Button>
+          </span>
+        </Tooltip>
+      </Paper>
+      {grouped.length === 0 ? (
+        <Box
+          sx={{
+            display: "grid",
+            justifyItems: "center",
+            textAlign: "center",
+            px: 2,
+            py: { xs: 5, sm: 7 },
+            borderRadius: 3,
+            border: "1px dashed",
+            borderColor: "divider",
+            bgcolor: "action.hover",
+          }}
+        >
+          <CheckCircleIcon sx={{ fontSize: 34, color: "primary.main", mb: 1.25, opacity: 0.85 }} />
+          <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+            A little breathing room
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+            No tasks here yet. Add one above and make today yours.
+          </Typography>
+        </Box>
+      ) : (
+          <Box
+            className="task-list-scroll"
+            role="region"
+            aria-label="Scrollable task list"
+            tabIndex={0}
+            sx={{
+              maxHeight: { xs: "none", md: "min(58vh, 640px)" },
+              overflowY: { xs: "visible", md: "auto" },
+              overflowX: { xs: "visible", md: "hidden" },
+              overscrollBehaviorY: "contain",
+              scrollBehavior: "smooth",
+              pr: { md: 0.75 },
+            }}
+          >
+            {grouped.map(([d, list]) => (
+              <Box key={d} sx={{ mb: 2 }}>
+                <Typography
+                  variant="subtitle2"
+                  sx={{ mb: 1, color: "text.primary", fontWeight: 700 }}
+                >
+                  {isToday(parseISO(d))
+                    ? `Today — ${fmt(parseISO(d), "PPP")}`
+                    : isTomorrow(parseISO(d))
+                      ? `Tomorrow — ${fmt(parseISO(d), "PPP")}`
+                      : fmt(parseISO(d), "PPP")}
+                </Typography>
+                <TaskList
+                  tasks={list}
+                  onDelete={(id) => dispatch(deleteTask(id))}
+                  onEdit={handleEdit}
+                  onToggle={(id) => {
+                    const t = list.find((x) => x.id === id);
+                    if (
+                      t &&
+                      t.dependsOn &&
+                      t.availableAt &&
+                      new Date(t.availableAt) > new Date()
+                    )
+                      return;
+                    dispatch(toggleComplete(id));
+                  }}
+                  onAddSubtask={(taskId, title) =>
+                    dispatch(addSubtask({ taskId, title }))
+                  }
+                  onToggleSubtask={(taskId, subtaskId) =>
+                    dispatch(toggleSubtask({ taskId, subtaskId }))
+                  }
+                  onDeleteSubtask={(taskId, subtaskId) =>
+                    dispatch(deleteSubtask({ taskId, subtaskId }))
+                  }
+                  onEditSubtask={(taskId, subtaskId, title) =>
+                    dispatch(editSubtask({ taskId, subtaskId, title }))
+                  }
+                />
+              </Box>
+            ))}
           </Box>
-        ))
       )}
       <Snackbar
         open={Boolean(notice)}
