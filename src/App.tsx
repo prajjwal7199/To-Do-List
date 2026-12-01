@@ -132,37 +132,99 @@ function NavigationButton({
 
 function PipCompanion({ completed, total }: { completed: number; total: number }) {
   const reduceMotion = useReducedMotion();
-  const isComplete = total > 0 && completed === total;
-  const mouth = isComplete
-    ? "M25 39 Q32 48 39 39"
-    : completed > 0
-      ? "M27 40 Q32 44 37 40"
-      : "M28 40 Q32 42 36 40";
+  const progress = total > 0 ? completed / total : 0;
+  const mood =
+    progress === 0
+      ? "resting"
+      : progress < 0.6
+        ? "warming"
+        : progress < 1
+          ? "focused"
+          : "celebrating";
+  const moodStyles = {
+    resting: {
+      start: "#A99FFF",
+      end: "#6D86D9",
+      leaf: "#68B99E",
+      mouth: "M28 40 Q32 42 36 40",
+    },
+    warming: {
+      start: "#8CE0CB",
+      end: "#38BFAF",
+      leaf: "#58AE8D",
+      mouth: "M27 40 Q32 44 37 40",
+    },
+    focused: {
+      start: "#FFD080",
+      end: "#F29A63",
+      leaf: "#D68B55",
+      mouth: "M26 39 Q32 47 38 39",
+    },
+    celebrating: {
+      start: "#FFE18C",
+      end: "#F27D9C",
+      leaf: "#E69B67",
+      mouth: "M24 38 Q32 50 40 38",
+    },
+  }[mood];
+  const isComplete = mood === "celebrating";
 
   return (
     <motion.div
       className="pip-character"
       aria-hidden="true"
-      animate={reduceMotion ? undefined : { y: [0, -3, 0], rotate: [0, 1, 0] }}
-      transition={reduceMotion ? undefined : { duration: 3.2, repeat: Infinity, ease: "easeInOut" }}
+      animate={
+        reduceMotion
+          ? undefined
+          : isComplete
+            ? { y: [0, -5, 0], rotate: [0, -4, 4, 0], scale: [1, 1.08, 1] }
+            : { y: [0, -3, 0], rotate: [0, 1, 0] }
+      }
+      transition={
+        reduceMotion
+          ? undefined
+          : {
+              duration: isComplete ? 1.6 : 3.2,
+              repeat: Infinity,
+              ease: "easeInOut",
+            }
+      }
     >
       <svg viewBox="0 0 64 64" width="54" height="54" role="presentation">
         <defs>
           <linearGradient id="pip-fill" x1="0" x2="1" y1="0" y2="1">
-            <stop offset="0%" stopColor="#A99FFF" />
-            <stop offset="100%" stopColor="#6D86D9" />
+            <stop
+              offset="0%"
+              stopColor={moodStyles.start}
+              style={{ transition: "stop-color 500ms ease" }}
+            />
+            <stop
+              offset="100%"
+              stopColor={moodStyles.end}
+              style={{ transition: "stop-color 500ms ease" }}
+            />
           </linearGradient>
         </defs>
         <path
           d="M32 12c-12 0-22 8-22 20 0 11 8 20 22 20s22-9 22-20c0-12-10-20-22-20Z"
           fill="url(#pip-fill)"
         />
-        <path d="M31 14c-1-6 2-10 8-11-1 6-4 9-8 11Z" fill="#68B99E" />
+        <path
+          d="M31 14c-1-6 2-10 8-11-1 6-4 9-8 11Z"
+          fill={moodStyles.leaf}
+          style={{ transition: "fill 500ms ease" }}
+        />
         <circle cx="25" cy="33" r="2" fill="#292749" />
         <circle cx="39" cy="33" r="2" fill="#292749" />
         <circle cx="19" cy="38" r="2.5" fill="#F2A5B9" opacity=".8" />
         <circle cx="45" cy="38" r="2.5" fill="#F2A5B9" opacity=".8" />
-        <path d={mouth} fill="none" stroke="#292749" strokeLinecap="round" strokeWidth="2" />
+        <path
+          d={moodStyles.mouth}
+          fill="none"
+          stroke="#292749"
+          strokeLinecap="round"
+          strokeWidth="2"
+        />
         {isComplete && (
           <path d="m52 8 1.4 3.6L57 13l-3.6 1.4L52 18l-1.4-3.6L47 13l3.6-1.4L52 8Z" fill="#F1BD61" />
         )}
