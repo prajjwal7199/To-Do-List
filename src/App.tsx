@@ -130,44 +130,99 @@ function NavigationButton({
   );
 }
 
-function PipCompanion({ completed, total }: { completed: number; total: number }) {
+type PipMood =
+  | "ready"
+  | "depressed"
+  | "sad"
+  | "content"
+  | "happy"
+  | "fired"
+  | "frustrated";
+
+const pipMoodStyles: Record<
+  PipMood,
+  {
+    start: string;
+    end: string;
+    leaf: string;
+    browLeft: string;
+    browRight: string;
+    mouth: string;
+  }
+> = {
+  ready: {
+    start: "#A99FFF",
+    end: "#6D86D9",
+    leaf: "#68B99E",
+    browLeft: "M22 30 Q25 29 28 30",
+    browRight: "M36 30 Q39 29 42 30",
+    mouth: "M28 40 Q32 42 36 40",
+  },
+  depressed: {
+    start: "#8992AA",
+    end: "#58657F",
+    leaf: "#596B76",
+    browLeft: "M22 31 Q25 29 28 31",
+    browRight: "M36 31 Q39 29 42 31",
+    mouth: "M25 42 Q32 35 39 42",
+  },
+  sad: {
+    start: "#8CC6DF",
+    end: "#568DB8",
+    leaf: "#63A99B",
+    browLeft: "M22 30 Q25 30 28 32",
+    browRight: "M36 32 Q39 30 42 30",
+    mouth: "M26 42 Q32 38 38 42",
+  },
+  content: {
+    start: "#8CE0CB",
+    end: "#38A990",
+    leaf: "#58AE8D",
+    browLeft: "M22 30 Q25 29 28 30",
+    browRight: "M36 30 Q39 29 42 30",
+    mouth: "M26 40 Q32 44 38 40",
+  },
+  happy: {
+    start: "#FFD274",
+    end: "#F29B55",
+    leaf: "#D68B55",
+    browLeft: "M22 29 Q25 27 28 29",
+    browRight: "M36 29 Q39 27 42 29",
+    mouth: "M25 39 Q32 47 39 39",
+  },
+  fired: {
+    start: "#FFC45C",
+    end: "#FF654D",
+    leaf: "#E36C4F",
+    browLeft: "M22 28 Q25 25 28 28",
+    browRight: "M36 28 Q39 25 42 28",
+    mouth: "M24 38 Q32 50 40 38",
+  },
+  frustrated: {
+    start: "#ED8E75",
+    end: "#BA5257",
+    leaf: "#BD6256",
+    browLeft: "M22 31 Q25 27 28 29",
+    browRight: "M36 29 Q39 27 42 31",
+    mouth: "M25 42 Q32 35 39 42",
+  },
+};
+
+const pipMoodLabels: Record<PipMood, string> = {
+  ready: "READY",
+  depressed: "DEPRESSED",
+  sad: "SAD",
+  content: "CONTENT",
+  happy: "HAPPY",
+  fired: "ON FIRE",
+  frustrated: "LATE-DAY PRESSURE",
+};
+
+function PipCompanion({ mood }: { mood: PipMood }) {
   const reduceMotion = useReducedMotion();
-  const progress = total > 0 ? completed / total : 0;
-  const mood =
-    progress === 0
-      ? "resting"
-      : progress < 0.6
-        ? "warming"
-        : progress < 1
-          ? "focused"
-          : "celebrating";
-  const moodStyles = {
-    resting: {
-      start: "#A99FFF",
-      end: "#6D86D9",
-      leaf: "#68B99E",
-      mouth: "M28 40 Q32 42 36 40",
-    },
-    warming: {
-      start: "#8CE0CB",
-      end: "#38BFAF",
-      leaf: "#58AE8D",
-      mouth: "M27 40 Q32 44 37 40",
-    },
-    focused: {
-      start: "#FFD080",
-      end: "#F29A63",
-      leaf: "#D68B55",
-      mouth: "M26 39 Q32 47 38 39",
-    },
-    celebrating: {
-      start: "#FFE18C",
-      end: "#F27D9C",
-      leaf: "#E69B67",
-      mouth: "M24 38 Q32 50 40 38",
-    },
-  }[mood];
-  const isComplete = mood === "celebrating";
+  const moodStyles = pipMoodStyles[mood];
+  const isFired = mood === "fired";
+  const isPressured = mood === "frustrated";
 
   return (
     <motion.div
@@ -176,15 +231,17 @@ function PipCompanion({ completed, total }: { completed: number; total: number }
       animate={
         reduceMotion
           ? undefined
-          : isComplete
+          : isFired
             ? { y: [0, -5, 0], rotate: [0, -4, 4, 0], scale: [1, 1.08, 1] }
-            : { y: [0, -3, 0], rotate: [0, 1, 0] }
+            : isPressured
+              ? { x: [0, -1.5, 1.5, 0], rotate: [0, -2, 2, 0] }
+              : { y: [0, -3, 0], rotate: [0, 1, 0] }
       }
       transition={
         reduceMotion
           ? undefined
           : {
-              duration: isComplete ? 1.6 : 3.2,
+              duration: isFired ? 1.2 : isPressured ? 1.8 : 3.2,
               repeat: Infinity,
               ease: "easeInOut",
             }
@@ -205,6 +262,40 @@ function PipCompanion({ completed, total }: { completed: number; total: number }
             />
           </linearGradient>
         </defs>
+        {(isFired || isPressured) && (
+          <>
+            <motion.path
+              d="M9 30c-4-4 2-7 0-12 7 5 5 8 9 10-2 2-2 4-1 6H9c-2-1-2-3 0-4Z"
+              fill={isFired ? "#FF8758" : "#D96D61"}
+              initial={false}
+              animate={
+                reduceMotion
+                  ? { opacity: 0.8 }
+                  : { opacity: [0.55, 1, 0.65], y: [0, -2, 0] }
+              }
+              transition={
+                reduceMotion
+                  ? { duration: 0 }
+                  : { duration: 0.75, repeat: Infinity, ease: "easeInOut" }
+              }
+            />
+            <motion.path
+              d="M55 29c4-4-2-7 0-12-7 5-5 8-9 10 2 2 2 4 1 6h8c2-1 2-3 0-4Z"
+              fill={isFired ? "#FFC85B" : "#EF967B"}
+              initial={false}
+              animate={
+                reduceMotion
+                  ? { opacity: 0.8 }
+                  : { opacity: [1, 0.55, 0.85], y: [-2, 0, -1] }
+              }
+              transition={
+                reduceMotion
+                  ? { duration: 0 }
+                  : { duration: 0.9, repeat: Infinity, ease: "easeInOut" }
+              }
+            />
+          </>
+        )}
         <path
           d="M32 12c-12 0-22 8-22 20 0 11 8 20 22 20s22-9 22-20c0-12-10-20-22-20Z"
           fill="url(#pip-fill)"
@@ -213,6 +304,20 @@ function PipCompanion({ completed, total }: { completed: number; total: number }
           d="M31 14c-1-6 2-10 8-11-1 6-4 9-8 11Z"
           fill={moodStyles.leaf}
           style={{ transition: "fill 500ms ease" }}
+        />
+        <path
+          d={moodStyles.browLeft}
+          fill="none"
+          stroke="#292749"
+          strokeLinecap="round"
+          strokeWidth="1.5"
+        />
+        <path
+          d={moodStyles.browRight}
+          fill="none"
+          stroke="#292749"
+          strokeLinecap="round"
+          strokeWidth="1.5"
         />
         <circle cx="25" cy="33" r="2" fill="#292749" />
         <circle cx="39" cy="33" r="2" fill="#292749" />
@@ -225,7 +330,7 @@ function PipCompanion({ completed, total }: { completed: number; total: number }
           strokeLinecap="round"
           strokeWidth="2"
         />
-        {isComplete && (
+        {isFired && (
           <path d="m52 8 1.4 3.6L57 13l-3.6 1.4L52 18l-1.4-3.6L47 13l3.6-1.4L52 8Z" fill="#F1BD61" />
         )}
       </svg>
@@ -239,6 +344,7 @@ export default function App() {
   const [user, setUser] = useState<User | null>(auth.currentUser);
   const [authReady, setAuthReady] = useState(false);
   const [date, setDate] = useState(() => format(new Date(), "yyyy-MM-dd"));
+  const [currentTime, setCurrentTime] = useState(() => new Date());
   const [view, setView] = useState<View>("tasks");
   const [bucketOpen, setBucketOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
@@ -261,16 +367,63 @@ export default function App() {
   const dailyProgress = selectedDayTasks.length
     ? Math.round((completedToday / selectedDayTasks.length) * 100)
     : 0;
+  const currentMinutes =
+    currentTime.getHours() * 60 + currentTime.getMinutes();
+  const selectedDateIsToday = date === format(currentTime, "yyyy-MM-dd");
+  const dayProgress = Math.max(0, Math.min(1, (currentMinutes - 480) / 840));
+  const taskProgress = selectedDayTasks.length
+    ? completedToday / selectedDayTasks.length
+    : 0;
+  const progressGap =
+    selectedDateIsToday && selectedDayTasks.length
+      ? Math.max(0, dayProgress - taskProgress)
+      : 0;
+  const basePipMood: PipMood =
+    selectedDayTasks.length === 0
+      ? "ready"
+      : dailyProgress < 20
+        ? "depressed"
+        : dailyProgress < 40
+          ? "sad"
+          : dailyProgress < 60
+            ? "content"
+            : dailyProgress < 80
+              ? "happy"
+              : "fired";
+  const pipMood: PipMood =
+    selectedDateIsToday && currentMinutes >= 17 * 60 && progressGap >= 0.5
+      ? "frustrated"
+      : basePipMood;
   const pipMessage =
     selectedDayTasks.length === 0
       ? "Ready when you are. Small steps count."
-      : dailyProgress === 100
-        ? "You showed up for yourself. Lovely work."
-        : dailyProgress >= 60
-          ? "Look at you, finding your flow."
-          : completedToday > 0
-            ? "Every little win adds up."
-            : "Start with one small win.";
+      : pipMood === "frustrated"
+        ? "The day is getting away from us. Pick one small win or reschedule the rest."
+        : selectedDateIsToday && progressGap >= 0.3
+          ? "Task progress is behind the day. Let's choose one small win to reset the pace."
+          : selectedDateIsToday && progressGap >= 0.12
+            ? "A gentle nudge: time is passing, but there's still room to find your rhythm."
+            : pipMood === "depressed"
+              ? "A lot is still on the list. Let's make the next step tiny."
+              : pipMood === "sad"
+                ? "A little behind, but one task can start a new rhythm."
+                : pipMood === "content"
+                  ? "Nice steady progress. Pip is happy with this pace."
+                  : pipMood === "happy"
+                    ? "You're finding your flow. Keep that lovely momentum."
+                    : pipMood === "fired"
+                      ? "Look at you go! Pip is practically glowing."
+                      : "Ready when you are. Small steps count.";
+
+  useEffect(() => {
+    const updateTime = () => setCurrentTime(new Date());
+    const timer = window.setInterval(updateTime, 60_000);
+    window.addEventListener("focus", updateTime);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", updateTime);
+    };
+  }, []);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
@@ -474,10 +627,10 @@ export default function App() {
             <Box sx={{ mt: "auto", px: 0.6 }}>
               <Paper className="sidebar-note" elevation={0} sx={{ p: 2, borderRadius: 3.5 }}>
                 <Box sx={{ display: "flex", alignItems: "center", gap: 1.2 }}>
-                  <PipCompanion completed={completedToday} total={selectedDayTasks.length} />
+                  <PipCompanion mood={pipMood} />
                   <Box sx={{ minWidth: 0 }}>
                     <Typography variant="caption" sx={{ color: "primary.main", fontWeight: 800, letterSpacing: "0.08em" }}>
-                      PIP · YOUR PROGRESS BUDDY
+                      PIP · {pipMoodLabels[pipMood]}
                     </Typography>
                     <Typography role="status" aria-live="polite" variant="body2" sx={{ mt: 0.45, fontWeight: 650, lineHeight: 1.45 }}>
                       {pipMessage}
