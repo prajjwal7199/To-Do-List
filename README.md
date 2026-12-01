@@ -13,7 +13,7 @@ Features
 - Daily completion streaks with a softly animated header flame
 - Focus mode and Pip, a progress-reactive sidebar companion
 - Calendar, scheduling, priority matrix, analytics, history, and reusable task bucket
-- LocalStorage persistence
+- Per-account LocalStorage recovery while Firestore syncs
 - Cross-device Firestore sync for tasks, analytics, productivity settings, and deletions
 
 Quick start

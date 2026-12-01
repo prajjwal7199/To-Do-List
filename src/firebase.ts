@@ -19,7 +19,7 @@ import {
 import type { Store } from "@reduxjs/toolkit";
 import { setAll } from "./redux/slices/tasksSlice";
 import { setAllProductivity } from "./redux/slices/productivitySlice";
-import type { Task } from "./types";
+import type { ProductivitySettings, Task } from "./types";
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -81,8 +81,49 @@ function serializeSyncPayload(payload: SyncPayload): string {
   }));
 }
 
-// Start anonymous auth and sync the store with Firestore document `users/{uid}`
-export async function startSync(store: Store) {
+function removeUndefined(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.filter((entry) => entry !== undefined).map(removeUndefined);
+  }
+  if (value && typeof value === "object" && !(value instanceof Date)) {
+    return Object.fromEntries(
+      Object.entries(value)
+        .filter(([, entry]) => entry !== undefined)
+        .map(([key, entry]) => [key, removeUndefined(entry)]),
+    );
+  }
+  return value;
+}
+
+function isProductivitySettings(
+  value: unknown,
+): value is ProductivitySettings {
+  if (typeof value !== "object" || value === null) return false;
+  const settings = value as Record<string, unknown>;
+  const thresholds = settings.thresholds;
+  if (typeof thresholds !== "object" || thresholds === null) return false;
+  const values = thresholds as Record<string, unknown>;
+  return (
+    typeof settings.dailyGoal === "number" &&
+    ["red", "orange", "yellow", "green"].every(
+      (key) => typeof values[key] === "number",
+    )
+  );
+}
+
+const emptyAnalytics = {
+  completionHistory: [],
+  streaks: { current: 0, longest: 0 },
+  timeTracking: { totalMinutes: 0, byCategory: {}, byDate: {} },
+};
+
+const emptyProductivity = {
+  dailyGoal: 5,
+  thresholds: { red: 0.25, orange: 0.5, yellow: 0.75, green: 1 },
+};
+
+// Sync the store with Firestore document `users/{uid}`.
+export function startSync(store: Store) {
   // If Firebase config is missing (e.g. env vars not set), skip auth and syncing.
   const hasKey = !!firebaseConfig.apiKey && !!firebaseConfig.projectId;
   if (!hasKey) {
@@ -92,21 +133,58 @@ export async function startSync(store: Store) {
       "Firebase config missing or incomplete. Skipping Firestore sync.\n" +
         "Make sure to set VITE_FIREBASE_API_KEY and VITE_FIREBASE_PROJECT_ID in your .env file as described in the README.",
     );
-    return;
+    return () => {};
   }
 
-  // Do not perform anonymous sign-in. Application requires explicit user sign-up/sign-in.
+  let activeUid: string | null = null;
+  let stopUserSync: (() => void) | null = null;
+  const unsubscribeAuth = onAuthStateChanged(auth, (user: User | null) => {
+    if (user && activeUid === user.uid) return;
 
-  onAuthStateChanged(auth, (user: User | null) => {
+    stopUserSync?.();
+    stopUserSync = null;
     if (!user) {
-      // eslint-disable-next-line no-console
-      console.log("onAuthStateChanged: no user signed in");
+      if (activeUid) {
+        store.dispatch(setAll({ items: [], analytics: emptyAnalytics }));
+        store.dispatch(setAllProductivity(emptyProductivity));
+      }
+      activeUid = null;
       return;
     }
     const uid = user.uid;
+    if (activeUid) {
+      store.dispatch(setAll({ items: [], analytics: emptyAnalytics }));
+      store.dispatch(setAllProductivity(emptyProductivity));
+    }
+    activeUid = uid;
+
     const docRef = doc(db, "users", uid);
+    const localStateKey = `todo_state_v1_${uid}`;
     // eslint-disable-next-line no-console
     console.log(`onAuthStateChanged: signed-in uid=${uid}, doc=users/${uid}`);
+
+    try {
+      const savedState = localStorage.getItem(localStateKey);
+      if (savedState) {
+        const parsed: unknown = JSON.parse(savedState);
+        if (typeof parsed === "object" && parsed !== null) {
+          const local = parsed as Record<string, unknown>;
+          const tasks = getTasks(local.tasks);
+          const analytics =
+            typeof local.analytics === "object" && local.analytics !== null
+              ? local.analytics
+              : emptyAnalytics;
+          const productivity = isProductivitySettings(local.productivity)
+            ? local.productivity
+            : emptyProductivity;
+          store.dispatch(setAll({ items: tasks, analytics }));
+          store.dispatch(setAllProductivity(productivity));
+        }
+      }
+    } catch (error) {
+      // eslint-disable-next-line no-console
+      console.error("Failed to restore locally saved user data", error);
+    }
 
     // Track last server payload to avoid read/write loops
     let lastServerPayload = "";
@@ -150,6 +228,7 @@ export async function startSync(store: Store) {
     let retryExhausted = false;
     let latestPayload: SyncPayload | null = null;
     let latestPayloadStr = "";
+    let hasInitialSnapshot = false;
 
     const mergeAndWritePayload = async (payload: SyncPayload) =>
       runTransaction(db, async (transaction) => {
@@ -180,7 +259,11 @@ export async function startSync(store: Store) {
           tasks: Array.from(tasksById.values()),
           deletedTaskIds: Array.from(tombstones).sort(),
         };
-        transaction.set(docRef, committedPayload, { merge: true });
+        transaction.set(
+          docRef,
+          removeUndefined(committedPayload) as SyncPayload,
+          { merge: true },
+        );
         return committedPayload;
       });
 
@@ -188,6 +271,7 @@ export async function startSync(store: Store) {
       writeTimer = null;
       if (
         writeInFlight ||
+        !hasInitialSnapshot ||
         !latestPayload ||
         latestPayloadStr === lastServerPayload
       ) {
@@ -243,7 +327,7 @@ export async function startSync(store: Store) {
     const scheduleWrite = (payload: SyncPayload) => {
       latestPayload = payload;
       latestPayloadStr = serializeSyncPayload(payload);
-      if (latestPayloadStr === lastServerPayload) return;
+      if (!hasInitialSnapshot || latestPayloadStr === lastServerPayload) return;
       retryCount = 0;
       retryExhausted = false;
       if (writeTimer) clearTimeout(writeTimer);
@@ -251,9 +335,13 @@ export async function startSync(store: Store) {
     };
 
     // Listen for remote changes and update Redux only when remote differs
-    onSnapshot(docRef, (snapshot) => {
+    const unsubscribeSnapshot = onSnapshot(docRef, (snapshot) => {
       const data = snapshot.data();
-      if (!data) return;
+      hasInitialSnapshot = true;
+      if (!data) {
+        if (latestPayload) scheduleWrite(latestPayload);
+        return;
+      }
       const remoteDeletedTaskIds = Array.isArray(data.deletedTaskIds)
         ? data.deletedTaskIds.filter(
             (id: unknown): id is string => typeof id === "string",
@@ -323,7 +411,7 @@ export async function startSync(store: Store) {
       console.error("Failed to sync user state from Firestore", error);
     });
 
-    store.subscribe(() => {
+    const unsubscribeStore = store.subscribe(() => {
       try {
         const state = store.getState() as any;
         const localTasks: Task[] = state.tasks?.items || [];
@@ -344,6 +432,12 @@ export async function startSync(store: Store) {
           analytics: state.tasks?.analytics || {},
           deletedTaskIds: Array.from(deletedTaskIds).sort(),
         };
+        try {
+          localStorage.setItem(localStateKey, JSON.stringify(payload));
+        } catch (error) {
+          // eslint-disable-next-line no-console
+          console.error("Failed to persist user data locally", error);
+        }
         if (serializeSyncPayload(payload) !== lastServerPayload) {
           scheduleWrite(payload);
         }
@@ -352,7 +446,26 @@ export async function startSync(store: Store) {
         console.error("Failed to prepare Firestore sync payload", e);
       }
     });
+    const state = store.getState() as any;
+    scheduleWrite({
+      tasks: (state.tasks?.items || []).filter(
+        (task: Task) => !deletedTaskIds.has(task?.id),
+      ),
+      productivity: state.productivity || {},
+      analytics: state.tasks?.analytics || {},
+      deletedTaskIds: Array.from(deletedTaskIds).sort(),
+    });
+    stopUserSync = () => {
+      if (writeTimer) clearTimeout(writeTimer);
+      unsubscribeSnapshot();
+      unsubscribeStore();
+    };
   });
+
+  return () => {
+    stopUserSync?.();
+    unsubscribeAuth();
+  };
 }
 
 export { auth, db };
