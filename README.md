@@ -12,6 +12,7 @@ Features
 - Keyboard-first Command Center with `Ctrl/⌘ K`
 - Daily completion streaks with a softly animated header flame
 - Focus mode and Pip, a progress-reactive sidebar companion
+- Bulk-select and confirm deletion of visible tasks
 - Calendar, scheduling, priority matrix, analytics, history, and reusable task bucket
 - Per-account LocalStorage recovery while Firestore syncs
 - Cross-device Firestore sync for tasks, analytics, productivity settings, and deletions

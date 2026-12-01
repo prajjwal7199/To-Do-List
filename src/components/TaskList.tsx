@@ -1,5 +1,5 @@
 import React from "react";
-import { Box } from "@mui/material";
+import { Box, Checkbox } from "@mui/material";
 import type { Task } from "../types";
 import TaskCard from "./TaskCard";
 import { useDispatch } from "react-redux";
@@ -15,6 +15,9 @@ type Props = {
   onToggleSubtask?: (taskId: string, subtaskId: string) => void;
   onDeleteSubtask?: (taskId: string, subtaskId: string) => void;
   onEditSubtask?: (taskId: string, subtaskId: string, title: string) => void;
+  selectionMode?: boolean;
+  selectedTaskIds?: ReadonlySet<string>;
+  onToggleTaskSelection?: (id: string) => void;
 };
 
 export default function TaskList({
@@ -27,6 +30,9 @@ export default function TaskList({
   onToggleSubtask,
   onDeleteSubtask,
   onEditSubtask,
+  selectionMode = false,
+  selectedTaskIds,
+  onToggleTaskSelection,
 }: Props) {
   const dispatch = useDispatch();
   const [dragId, setDragId] = React.useState<string | null>(null);
@@ -50,25 +56,8 @@ export default function TaskList({
   }
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
-      {sorted.map((t, i) => (
-        <div
-          key={t.id ?? `task-${i}`}
-          draggable
-          onDragStart={(e) => {
-            setDragId(t.id);
-            try {
-              e.dataTransfer?.setData("text/plain", t.id);
-            } catch (e) {}
-          }}
-          onDragOver={(e) => {
-            e.preventDefault();
-            setDragOverIndex(i);
-          }}
-          onDrop={(e) => {
-            e.preventDefault();
-            handleDrop(i);
-          }}
-        >
+      {sorted.map((t, i) => {
+        const card = (
           <TaskCard
             task={t}
             onDelete={onDelete}
@@ -80,8 +69,42 @@ export default function TaskList({
             onDeleteSubtask={onDeleteSubtask}
             onEditSubtask={onEditSubtask}
           />
-        </div>
-      ))}
+        );
+        return (
+          <div
+            key={t.id ?? `task-${i}`}
+            draggable
+            onDragStart={(e) => {
+              setDragId(t.id);
+              try {
+                e.dataTransfer?.setData("text/plain", t.id);
+              } catch (e) {}
+            }}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragOverIndex(i);
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              handleDrop(i);
+            }}
+          >
+            {selectionMode ? (
+              <Box sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
+                <Checkbox
+                  checked={selectedTaskIds?.has(t.id) ?? false}
+                  onChange={() => onToggleTaskSelection?.(t.id)}
+                  onClick={(event) => event.stopPropagation()}
+                  inputProps={{ "aria-label": `Select ${t.title}` }}
+                />
+                <Box sx={{ flex: 1, minWidth: 0 }}>{card}</Box>
+              </Box>
+            ) : (
+              card
+            )}
+          </div>
+        );
+      })}
     </Box>
   );
 }

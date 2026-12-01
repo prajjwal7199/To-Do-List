@@ -27,6 +27,7 @@ import { DatePicker } from "@mui/x-date-pickers/DatePicker";
 import AddIcon from "@mui/icons-material/Add";
 import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
+import DeleteSweepIcon from "@mui/icons-material/DeleteSweep";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import HistoryIcon from "@mui/icons-material/History";
 import { motion } from "framer-motion";
@@ -35,6 +36,7 @@ import {
   addTask,
   copyBucketToDate,
   deleteTask,
+  bulkDelete,
   toggleComplete,
   editTask,
   addSubtask,
@@ -75,6 +77,9 @@ export default function DateTaskList({ date, search, onDateChange }: Props) {
     useState<HTMLElement | null>(null);
   const [bucketDialogOpen, setBucketDialogOpen] = useState(false);
   const [selectedBucketIds, setSelectedBucketIds] = useState<string[]>([]);
+  const [bulkSelectionEnabled, setBulkSelectionEnabled] = useState(false);
+  const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [notice, setNotice] = useState("");
 
   // keep parent `date` in sync when user picks a different date here
@@ -197,6 +202,31 @@ export default function DateTaskList({ date, search, onDateChange }: Props) {
     const entries = Array.from(map.entries()).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
     return entries;
   }, [tasks, selectedDate, viewMode, search]);
+  const displayedTaskIds = useMemo(
+    () => grouped.flatMap(([, list]) => list.map((task) => task.id)),
+    [grouped],
+  );
+  const selectedTaskIdSet = useMemo(
+    () => new Set(selectedTaskIds),
+    [selectedTaskIds],
+  );
+  const selectedVisibleCount = displayedTaskIds.filter((id) =>
+    selectedTaskIdSet.has(id),
+  ).length;
+  const allDisplayedSelected =
+    displayedTaskIds.length > 0 &&
+    displayedTaskIds.every((id) => selectedTaskIdSet.has(id));
+
+  React.useEffect(() => {
+    setSelectedTaskIds((current) =>
+      current.filter((id) => displayedTaskIds.includes(id)),
+    );
+  }, [displayedTaskIds]);
+
+  React.useEffect(() => {
+    setBulkSelectionEnabled(false);
+    setSelectedTaskIds([]);
+  }, [targetDate, viewMode, search]);
 
   const [title, setTitle] = useState("");
   const categories = useSelector((s: any) => s.tasks.categories as { id: string; name: string }[]);
@@ -363,7 +393,90 @@ export default function DateTaskList({ date, search, onDateChange }: Props) {
             Last 7 days
           </MenuItem>
         </Menu>
+        {grouped.length > 0 && (
+          <Button
+            variant={bulkSelectionEnabled ? "contained" : "outlined"}
+            color={bulkSelectionEnabled ? "primary" : "inherit"}
+            startIcon={<DeleteSweepIcon />}
+            onClick={() => {
+              setBulkSelectionEnabled((enabled) => !enabled);
+              setSelectedTaskIds([]);
+            }}
+            sx={{ borderRadius: 2.5, textTransform: "none", fontWeight: 700 }}
+          >
+            {bulkSelectionEnabled ? "Cancel selection" : "Select tasks"}
+          </Button>
+        )}
+        {bulkSelectionEnabled && grouped.length > 0 && (
+          <>
+            <Button
+              variant="text"
+              onClick={() =>
+                setSelectedTaskIds(
+                  allDisplayedSelected ? [] : displayedTaskIds,
+                )
+              }
+              sx={{ textTransform: "none", fontWeight: 650 }}
+            >
+              {allDisplayedSelected
+                ? "Clear selection"
+                : `Select all (${displayedTaskIds.length})`}
+            </Button>
+            <Typography variant="body2" color="text.secondary">
+              {selectedVisibleCount} selected
+            </Typography>
+            <Button
+              variant="contained"
+              color="error"
+              startIcon={<DeleteSweepIcon />}
+              disabled={selectedVisibleCount === 0}
+              onClick={() => setDeleteDialogOpen(true)}
+              sx={{ borderRadius: 2.5, textTransform: "none", fontWeight: 700 }}
+            >
+              Delete selected
+            </Button>
+          </>
+        )}
       </Box>
+      <Dialog
+        open={deleteDialogOpen}
+        onClose={() => setDeleteDialogOpen(false)}
+        fullWidth
+        maxWidth="xs"
+      >
+        <DialogTitle sx={{ fontWeight: 800 }}>
+          Delete {selectedVisibleCount} selected task
+          {selectedVisibleCount === 1 ? "" : "s"}?
+        </DialogTitle>
+        <DialogContent>
+          <Typography color="text.secondary">
+            This permanently removes the selected tasks from your list and
+            synced devices.
+          </Typography>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2.5 }}>
+          <Button onClick={() => setDeleteDialogOpen(false)}>Cancel</Button>
+          <Button
+            color="error"
+            variant="contained"
+            disabled={selectedVisibleCount === 0}
+            onClick={() => {
+              const ids = displayedTaskIds.filter((id) =>
+                selectedTaskIdSet.has(id),
+              );
+              dispatch(bulkDelete(ids));
+              setDeleteDialogOpen(false);
+              setBulkSelectionEnabled(false);
+              setSelectedTaskIds([]);
+              setNotice(
+                `Deleted ${ids.length} task${ids.length === 1 ? "" : "s"}`,
+              );
+            }}
+          >
+            Delete tasks
+          </Button>
+        </DialogActions>
+      </Dialog>
       <Dialog
         open={bucketDialogOpen}
         onClose={() => setBucketDialogOpen(false)}
@@ -565,6 +678,15 @@ export default function DateTaskList({ date, search, onDateChange }: Props) {
                 </Typography>
                 <TaskList
                   tasks={list}
+                  selectionMode={bulkSelectionEnabled}
+                  selectedTaskIds={selectedTaskIdSet}
+                  onToggleTaskSelection={(id) =>
+                    setSelectedTaskIds((selected) =>
+                      selected.includes(id)
+                        ? selected.filter((selectedId) => selectedId !== id)
+                        : [...selected, id],
+                    )
+                  }
                   onDelete={(id) => dispatch(deleteTask(id))}
                   onEdit={handleEdit}
                   onToggle={(id) => {

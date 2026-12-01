@@ -544,7 +544,19 @@ const tasksSlice = createSlice({
     },
     // Bulk actions
     bulkDelete(state, action: PayloadAction<string[]>) {
-      state.items = state.items.filter((x) => !action.payload.includes(x.id));
+      const idsToDelete = new Set(action.payload);
+      for (const task of state.items) {
+        if (!idsToDelete.has(task.id) || !task.originId || !task.date) continue;
+        const origin = state.items.find(
+          (candidate) => candidate.id === task.originId,
+        );
+        if (!origin) continue;
+        if (!origin.excludedDates) origin.excludedDates = [];
+        if (!origin.excludedDates.includes(task.date)) {
+          origin.excludedDates.push(task.date);
+        }
+      }
+      state.items = state.items.filter((task) => !idsToDelete.has(task.id));
     },
     bulkComplete(
       state,
