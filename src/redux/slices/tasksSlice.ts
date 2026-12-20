@@ -7,11 +7,14 @@ import type {
   Attachment,
   RecurringPattern,
   Analytics,
+  DailyIntention,
 } from "../../types";
 import { getLocalDateKey, getPreviousDateKey } from "../../utils/streaks";
 
 const initialState: TasksState = {
   items: [],
+  dailyIntentions: [],
+  deletedDailyIntentionIds: [],
   categories: [
     { id: "1", name: "Work", color: "#3b82f6" },
     { id: "2", name: "Personal", color: "#10b981" },
@@ -76,6 +79,8 @@ const tasksSlice = createSlice({
       const payload = action.payload;
       if (!payload) {
         state.items = [];
+        state.dailyIntentions = [];
+        state.deletedDailyIntentionIds = [];
         return;
       }
       if (Array.isArray(payload)) {
@@ -87,6 +92,10 @@ const tasksSlice = createSlice({
       }
       if (Array.isArray(payload.items)) {
         state.items = payload.items;
+        if (Array.isArray(payload.dailyIntentions))
+          state.dailyIntentions = payload.dailyIntentions;
+        if (Array.isArray(payload.deletedDailyIntentionIds))
+          state.deletedDailyIntentionIds = payload.deletedDailyIntentionIds;
         if (payload.categories) state.categories = payload.categories;
         if (payload.templates) state.templates = payload.templates;
         if (payload.analytics) state.analytics = payload.analytics;
@@ -104,6 +113,52 @@ const tasksSlice = createSlice({
       } catch (e) {
         state.items = [];
       }
+    },
+    addDailyIntention: {
+      reducer(state, action: PayloadAction<DailyIntention>) {
+        state.deletedDailyIntentionIds = state.deletedDailyIntentionIds.filter(
+          (id) => id !== action.payload.id,
+        );
+        state.dailyIntentions.push(action.payload);
+      },
+      prepare(title: string) {
+        return {
+          payload: {
+            id: nanoid(),
+            title: title.trim(),
+            checkedDates: [],
+          } satisfies DailyIntention,
+        };
+      },
+    },
+    editDailyIntention(
+      state,
+      action: PayloadAction<{ id: string; title: string }>,
+    ) {
+      const intention = state.dailyIntentions.find(
+        (item) => item.id === action.payload.id,
+      );
+      if (intention) intention.title = action.payload.title.trim();
+    },
+    deleteDailyIntention(state, action: PayloadAction<string>) {
+      state.dailyIntentions = state.dailyIntentions.filter(
+        (item) => item.id !== action.payload,
+      );
+      if (!state.deletedDailyIntentionIds.includes(action.payload))
+        state.deletedDailyIntentionIds.push(action.payload);
+    },
+    toggleDailyIntention(
+      state,
+      action: PayloadAction<{ id: string; date: string }>,
+    ) {
+      const intention = state.dailyIntentions.find(
+        (item) => item.id === action.payload.id,
+      );
+      if (!intention) return;
+      if (!intention.checkedDates) intention.checkedDates = [];
+      intention.checkedDates = intention.checkedDates.includes(action.payload.date)
+        ? intention.checkedDates.filter((date) => date !== action.payload.date)
+        : [...intention.checkedDates, action.payload.date];
     },
     addTask: {
       reducer(state, action: PayloadAction<Task>) {
@@ -739,6 +794,10 @@ function checkIfShouldRecur(task: Task, today: string): boolean {
 
 export const {
   setAll,
+  addDailyIntention,
+  editDailyIntention,
+  deleteDailyIntention,
+  toggleDailyIntention,
   addTask,
   editTask,
   deleteTask,

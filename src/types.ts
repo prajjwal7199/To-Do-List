@@ -76,10 +76,17 @@ export interface Subtask {
 
 export interface TasksState {
   items: Task[];
+  dailyIntentions: DailyIntention[];
+  deletedDailyIntentionIds: string[];
   categories: Category[];
   templates: Task[];
   analytics: Analytics;
   settings: AppSettings;
+}
+export interface DailyIntention {
+  id: string;
+  title: string;
+  checkedDates: string[];
 }
 export interface Category {
   id: string;

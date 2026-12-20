@@ -93,7 +93,12 @@ export default function TaskBucket() {
         <TextField
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && handleAdd()}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              handleAdd();
+            }
+          }}
           size="small"
           placeholder="Add a reusable task..."
           fullWidth
@@ -125,6 +130,12 @@ export default function TaskBucket() {
       <TextField
         value={desc}
         onChange={(e) => setDesc(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            handleAdd();
+          }
+        }}
         size="small"
         placeholder="Description (optional)"
         fullWidth

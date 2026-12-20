@@ -105,7 +105,12 @@ export default function Backlog() {
         <TextField
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && handleAdd()}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              handleAdd();
+            }
+          }}
           size="small"
           placeholder="New backlog task"
           fullWidth
@@ -139,6 +144,12 @@ export default function Backlog() {
       <TextField
         value={desc}
         onChange={(e) => setDesc(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            handleAdd();
+          }
+        }}
         size="small"
         placeholder="Description (optional)"
         fullWidth
@@ -177,7 +188,17 @@ export default function Backlog() {
               label="Date"
               value={pickDate}
               onChange={(d: any) => setPickDate(d)}
-              slotProps={{ textField: { fullWidth: true } }}
+              slotProps={{
+                textField: {
+                  fullWidth: true,
+                  onKeyDown: (e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleAssignToDate();
+                    }
+                  },
+                },
+              }}
             />
           </Box>
         </DialogContent>

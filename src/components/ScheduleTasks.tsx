@@ -65,6 +65,12 @@ export default function ScheduleTasks() {
       <TextField
         value={title}
         onChange={(e) => setTitle(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            handleSchedule();
+          }
+        }}
         placeholder="Task title"
         fullWidth
         sx={{ bgcolor: "rgba(255,255,255,0.02)", borderRadius: 1 }}
@@ -82,6 +88,12 @@ export default function ScheduleTasks() {
       <TextField
         value={description}
         onChange={(e) => setDescription(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            handleSchedule();
+          }
+        }}
         placeholder="Description (optional)"
         fullWidth
         sx={{ bgcolor: "rgba(255,255,255,0.02)", borderRadius: 1 }}
@@ -96,6 +108,12 @@ export default function ScheduleTasks() {
             textField: {
               fullWidth: true,
               sx: { bgcolor: "rgba(255,255,255,0.02)", borderRadius: 1 },
+              onKeyDown: (e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  handleSchedule();
+                }
+              },
             },
           }}
         />
@@ -107,6 +125,12 @@ export default function ScheduleTasks() {
             textField: {
               fullWidth: true,
               sx: { bgcolor: "rgba(255,255,255,0.02)", borderRadius: 1 },
+              onKeyDown: (e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  handleSchedule();
+                }
+              },
             },
           }}
         />

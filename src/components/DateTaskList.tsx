@@ -46,6 +46,7 @@ import {
   importIncompleteTasks,
 } from "../redux/slices/tasksSlice";
 import TaskList from "./TaskList";
+import DailyIntentions from "./DailyIntentions";
 import { Task } from "../types";
 import {
   format as fmt,
@@ -292,6 +293,7 @@ export default function DateTaskList({ date, search, onDateChange }: Props) {
             <MenuItem value="around">Selected ±3 days</MenuItem>
           </Select>
         </FormControl>
+        <DailyIntentions date={targetDate} />
       </Box>
       <Box
         sx={{
@@ -581,7 +583,12 @@ export default function DateTaskList({ date, search, onDateChange }: Props) {
         <TextField
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && handleAdd()}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              handleAdd();
+            }
+          }}
           fullWidth
           size="small"
           placeholder="What would you like to get done?"

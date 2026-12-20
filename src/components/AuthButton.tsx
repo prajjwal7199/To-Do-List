@@ -129,6 +129,12 @@ export default function AuthButton() {
               fullWidth
               value={email}
               onChange={(e) => setEmail(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  if (!loading) void submitEmail();
+                }
+              }}
               sx={{ bgcolor: "rgba(255,255,255,0.02)", borderRadius: 1 }}
             />
             <TextField
@@ -138,6 +144,12 @@ export default function AuthButton() {
               fullWidth
               value={password}
               onChange={(e) => setPassword(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  if (!loading) void submitEmail();
+                }
+              }}
               sx={{ bgcolor: "rgba(255,255,255,0.02)", borderRadius: 1 }}
             />
           </DialogContent>

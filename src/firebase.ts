@@ -19,7 +19,7 @@ import {
 import type { Store } from "@reduxjs/toolkit";
 import { setAll } from "./redux/slices/tasksSlice";
 import { setAllProductivity } from "./redux/slices/productivitySlice";
-import type { ProductivitySettings, Task } from "./types";
+import type { DailyIntention, ProductivitySettings, Task } from "./types";
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -36,6 +36,8 @@ const db = getFirestore(app);
 
 type SyncPayload = {
   tasks: Task[];
+  dailyIntentions: DailyIntention[];
+  deletedDailyIntentionIds: string[];
   productivity: Record<string, unknown>;
   analytics: Record<string, unknown>;
   deletedTaskIds: string[];
@@ -58,6 +60,27 @@ function getTasks(value: unknown): Task[] {
   return Object.values(record).filter(isTask);
 }
 
+function getDailyIntentions(value: unknown): DailyIntention[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(
+    (item): item is DailyIntention =>
+      typeof item === "object" &&
+      item !== null &&
+      typeof (item as DailyIntention).id === "string" &&
+      typeof (item as DailyIntention).title === "string" &&
+      Array.isArray((item as DailyIntention).checkedDates) &&
+      (item as DailyIntention).checkedDates.every(
+        (date) => typeof date === "string",
+      ),
+  );
+}
+
+function getDeletedDailyIntentionIds(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((id): id is string => typeof id === "string")
+    : [];
+}
+
 function serializeSyncPayload(payload: SyncPayload): string {
   const normalize = (value: any): any => {
     if (Array.isArray(value)) return value.map(normalize);
@@ -77,6 +100,10 @@ function serializeSyncPayload(payload: SyncPayload): string {
     tasks: [...payload.tasks].sort((left, right) =>
       String(left?.id ?? "").localeCompare(String(right?.id ?? "")),
     ),
+    dailyIntentions: [...payload.dailyIntentions].sort((left, right) =>
+      String(left?.id ?? "").localeCompare(String(right?.id ?? "")),
+    ),
+    deletedDailyIntentionIds: [...payload.deletedDailyIntentionIds].sort(),
     deletedTaskIds: [...payload.deletedTaskIds].sort(),
   }));
 }
@@ -145,7 +172,12 @@ export function startSync(store: Store) {
     stopUserSync = null;
     if (!user) {
       if (activeUid) {
-        store.dispatch(setAll({ items: [], analytics: emptyAnalytics }));
+        store.dispatch(setAll({
+          items: [],
+          analytics: emptyAnalytics,
+          dailyIntentions: [],
+          deletedDailyIntentionIds: [],
+        }));
         store.dispatch(setAllProductivity(emptyProductivity));
       }
       activeUid = null;
@@ -153,7 +185,12 @@ export function startSync(store: Store) {
     }
     const uid = user.uid;
     if (activeUid) {
-      store.dispatch(setAll({ items: [], analytics: emptyAnalytics }));
+      store.dispatch(setAll({
+        items: [],
+        analytics: emptyAnalytics,
+        dailyIntentions: [],
+        deletedDailyIntentionIds: [],
+      }));
       store.dispatch(setAllProductivity(emptyProductivity));
     }
     activeUid = uid;
@@ -170,6 +207,10 @@ export function startSync(store: Store) {
         if (typeof parsed === "object" && parsed !== null) {
           const local = parsed as Record<string, unknown>;
           const tasks = getTasks(local.tasks);
+          const dailyIntentions = getDailyIntentions(local.dailyIntentions);
+          const deletedDailyIntentionIds = getDeletedDailyIntentionIds(
+            local.deletedDailyIntentionIds,
+          );
           const analytics =
             typeof local.analytics === "object" && local.analytics !== null
               ? local.analytics
@@ -177,7 +218,12 @@ export function startSync(store: Store) {
           const productivity = isProductivitySettings(local.productivity)
             ? local.productivity
             : emptyProductivity;
-          store.dispatch(setAll({ items: tasks, analytics }));
+          store.dispatch(setAll({
+            items: tasks,
+            analytics,
+            dailyIntentions,
+            deletedDailyIntentionIds,
+          }));
           store.dispatch(setAllProductivity(productivity));
         }
       }
@@ -235,10 +281,18 @@ export function startSync(store: Store) {
         const snapshot = await transaction.get(docRef);
         const remote = snapshot.data() || {};
         const tombstones = new Set<string>(payload.deletedTaskIds);
+        const deletedDailyIntentionIds = new Set<string>(
+          payload.deletedDailyIntentionIds,
+        );
         if (Array.isArray(remote.deletedTaskIds)) {
           for (const id of remote.deletedTaskIds) {
             if (typeof id === "string") tombstones.add(id);
           }
+        }
+        for (const id of getDeletedDailyIntentionIds(
+          remote.deletedDailyIntentionIds,
+        )) {
+          deletedDailyIntentionIds.add(id);
         }
 
         const remoteTasks = getTasks(remote.tasks);
@@ -253,10 +307,23 @@ export function startSync(store: Store) {
             tasksById.set(task.id, task);
           }
         }
+        const intentionsById = new Map<string, DailyIntention>();
+        for (const intention of getDailyIntentions(remote.dailyIntentions)) {
+          if (!deletedDailyIntentionIds.has(intention.id))
+            intentionsById.set(intention.id, intention);
+        }
+        for (const intention of payload.dailyIntentions) {
+          if (!deletedDailyIntentionIds.has(intention.id))
+            intentionsById.set(intention.id, intention);
+        }
 
         const committedPayload: SyncPayload = {
           ...payload,
           tasks: Array.from(tasksById.values()),
+          dailyIntentions: Array.from(intentionsById.values()),
+          deletedDailyIntentionIds: Array.from(
+            deletedDailyIntentionIds,
+          ).sort(),
           deletedTaskIds: Array.from(tombstones).sort(),
         };
         transaction.set(
@@ -347,13 +414,19 @@ export function startSync(store: Store) {
             (id: unknown): id is string => typeof id === "string",
           )
         : [];
+      const remoteDeletedDailyIntentionIds = getDeletedDailyIntentionIds(
+        data.deletedDailyIntentionIds,
+      );
       for (const id of remoteDeletedTaskIds) deletedTaskIds.add(id);
       persistDeletedTaskIds();
 
       const tasksPayload = getTasks(data.tasks);
+      const dailyIntentionsPayload = getDailyIntentions(data.dailyIntentions);
       const productivityPayload = data.productivity || {};
       const remotePayload: SyncPayload = {
         tasks: tasksPayload,
+        dailyIntentions: dailyIntentionsPayload,
+        deletedDailyIntentionIds: remoteDeletedDailyIntentionIds,
         productivity: productivityPayload,
         analytics: data.analytics || {},
         deletedTaskIds: remoteDeletedTaskIds,
@@ -366,6 +439,13 @@ export function startSync(store: Store) {
       try {
         const state = store.getState() as any;
         const localTasks: Task[] = state.tasks?.items || [];
+        const localDailyIntentions: DailyIntention[] =
+          state.tasks?.dailyIntentions || [];
+        const mergedDeletedDailyIntentionIds = new Set<string>(
+          remoteDeletedDailyIntentionIds,
+        );
+        for (const id of state.tasks?.deletedDailyIntentionIds || [])
+          mergedDeletedDailyIntentionIds.add(id);
         const analyticsPayload = data.analytics || state.tasks?.analytics || {};
 
         const map = new Map<string, Task>();
@@ -380,9 +460,24 @@ export function startSync(store: Store) {
 
         const mergedTasks = Array.from(map.values());
         const mergedDeletedTaskIds = Array.from(deletedTaskIds).sort();
+        const intentionsById = new Map<string, DailyIntention>();
+        for (const intention of dailyIntentionsPayload) {
+          if (!mergedDeletedDailyIntentionIds.has(intention.id))
+            intentionsById.set(intention.id, intention);
+        }
+        for (const intention of localDailyIntentions) {
+          if (!mergedDeletedDailyIntentionIds.has(intention.id))
+            intentionsById.set(intention.id, intention);
+        }
+        const mergedDailyIntentions = Array.from(intentionsById.values());
+        const mergedDeletedDailyIntentionIdsList = Array.from(
+          mergedDeletedDailyIntentionIds,
+        ).sort();
 
         const mergedPayload: SyncPayload = {
           tasks: mergedTasks,
+          dailyIntentions: mergedDailyIntentions,
+          deletedDailyIntentionIds: mergedDeletedDailyIntentionIdsList,
           productivity: productivityPayload,
           analytics: analyticsPayload,
           deletedTaskIds: mergedDeletedTaskIds,
@@ -393,12 +488,20 @@ export function startSync(store: Store) {
         // Only update Redux if local state differs from merged server+local
         const localPayload: SyncPayload = {
           tasks: localTasks,
+          dailyIntentions: localDailyIntentions,
+          deletedDailyIntentionIds:
+            state.tasks?.deletedDailyIntentionIds || [],
           productivity: state.productivity || {},
           analytics: state.tasks?.analytics || {},
           deletedTaskIds: mergedDeletedTaskIds,
         };
         if (serializeSyncPayload(localPayload) !== mergedStr) {
-          store.dispatch(setAll({ items: mergedTasks, analytics: analyticsPayload }));
+          store.dispatch(setAll({
+            items: mergedTasks,
+            analytics: analyticsPayload,
+            dailyIntentions: mergedDailyIntentions,
+            deletedDailyIntentionIds: mergedDeletedDailyIntentionIdsList,
+          }));
           store.dispatch(setAllProductivity(productivityPayload));
         }
         if (mergedStr !== lastServerPayload) scheduleWrite(mergedPayload);
@@ -428,6 +531,9 @@ export function startSync(store: Store) {
 
         const payload: SyncPayload = {
           tasks: localTasks.filter((task) => !deletedTaskIds.has(task?.id)),
+          dailyIntentions: state.tasks?.dailyIntentions || [],
+          deletedDailyIntentionIds:
+            state.tasks?.deletedDailyIntentionIds || [],
           productivity: state.productivity || {},
           analytics: state.tasks?.analytics || {},
           deletedTaskIds: Array.from(deletedTaskIds).sort(),
@@ -451,6 +557,9 @@ export function startSync(store: Store) {
       tasks: (state.tasks?.items || []).filter(
         (task: Task) => !deletedTaskIds.has(task?.id),
       ),
+      dailyIntentions: state.tasks?.dailyIntentions || [],
+      deletedDailyIntentionIds:
+        state.tasks?.deletedDailyIntentionIds || [],
       productivity: state.productivity || {},
       analytics: state.tasks?.analytics || {},
       deletedTaskIds: Array.from(deletedTaskIds).sort(),

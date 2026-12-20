@@ -305,6 +305,34 @@ export default function TaskCard({
     setDepEditOpen(false);
   }
 
+  function handleSaveCompletion() {
+    try {
+      onToggle(task.id);
+      if (completionTimeInput) {
+        dispatch(
+          editTask({
+            id: task.id,
+            changes: { completedTime: completionTimeInput },
+          }),
+        );
+      }
+    } catch (e) {}
+    setCompletionDialogOpen(false);
+    setSnackMsg("Task completed");
+    setSnackOpen(true);
+  }
+
+  function handleCopyToDate() {
+    if (!copyDate) return;
+    try {
+      const dateStr = format(copyDate, "yyyy-MM-dd");
+      dispatch(copyTaskToDate({ id: task.id, date: dateStr }));
+      setCopyOpen(false);
+      setSnackMsg(`Task copied to ${dateStr}`);
+      setSnackOpen(true);
+    } catch (e) {}
+  }
+
   // Mark undone with reason
   function handleMarkUndoneWithReason() {
     // preserved for backward compatibility; prefer dialog flow
@@ -776,12 +804,24 @@ export default function TaskCard({
                   label="Title"
                   value={depTitle}
                   onChange={(e) => setDepTitle(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      void handleCreateDependent();
+                    }
+                  }}
                   fullWidth
                 />
                 <TextField
                   label="Description"
                   value={depDesc}
                   onChange={(e) => setDepDesc(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      void handleCreateDependent();
+                    }
+                  }}
                   fullWidth
                 />
                 <Box sx={{ display: "flex", gap: 1 }}>
@@ -830,6 +870,12 @@ export default function TaskCard({
                   type="datetime-local"
                   value={remValue}
                   onChange={(e) => setRemValue(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleSaveReminder();
+                    }
+                  }}
                   fullWidth
                   InputLabelProps={{ shrink: true }}
                 />
@@ -861,25 +907,23 @@ export default function TaskCard({
                   label="Target date"
                   value={copyDate}
                   onChange={(d: any) => setCopyDate(d)}
-                  slotProps={{ textField: { fullWidth: true } }}
+                  slotProps={{
+                    textField: {
+                      fullWidth: true,
+                      onKeyDown: (e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          handleCopyToDate();
+                        }
+                      },
+                    },
+                  }}
                 />
               </Box>
             </DialogContent>
             <DialogActions>
               <Button onClick={() => setCopyOpen(false)}>Cancel</Button>
-              <Button
-                onClick={() => {
-                  if (!copyDate) return;
-                  try {
-                    const dateStr = format(copyDate, "yyyy-MM-dd");
-                    dispatch(copyTaskToDate({ id: task.id, date: dateStr }));
-                    setCopyOpen(false);
-                    setSnackMsg(`Task copied to ${dateStr}`);
-                    setSnackOpen(true);
-                  } catch (e) {}
-                }}
-                variant="contained"
-              >
+              <Button onClick={handleCopyToDate} variant="contained">
                 Copy
               </Button>
             </DialogActions>
@@ -901,6 +945,12 @@ export default function TaskCard({
                   label="Title"
                   value={editTitle}
                   onChange={(e) => setEditTitle(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleEditSave();
+                    }
+                  }}
                   fullWidth
                   required
                 />
@@ -1150,7 +1200,12 @@ export default function TaskCard({
                 <TextField
                   value={subtaskTitle}
                   onChange={(e) => setSubtaskTitle(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && handleAddSubtask()}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleAddSubtask();
+                    }
+                  }}
                   size="small"
                   placeholder="Add subtask"
                   fullWidth
@@ -1205,7 +1260,18 @@ export default function TaskCard({
         <DialogTitle>Edit dependent task</DialogTitle>
         <DialogContent>
           <Box sx={{ display: "flex", flexDirection: "column", gap: 2, mt: 1, minWidth: 320 }}>
-            <TextField label="Title" value={depEditTitle} onChange={(e) => setDepEditTitle(e.target.value)} fullWidth />
+            <TextField
+              label="Title"
+              value={depEditTitle}
+              onChange={(e) => setDepEditTitle(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  handleSaveDependentEdit();
+                }
+              }}
+              fullWidth
+            />
             <Box sx={{ display: "flex", gap: 1 }}>
               <TextField label="Hours" type="number" value={depEditHours} onChange={(e) => setDepEditHours(Number(e.target.value))} size="small" />
               <TextField label="Minutes" type="number" value={depEditMinutes} onChange={(e) => setDepEditMinutes(Number(e.target.value))} size="small" />
@@ -1228,6 +1294,12 @@ export default function TaskCard({
               fullWidth
               value={completionTimeInput}
               onChange={(e) => setCompletionTimeInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  handleSaveCompletion();
+                }
+              }}
               size="small"
             />
           </Box>
@@ -1235,16 +1307,7 @@ export default function TaskCard({
         <DialogActions>
           <Button onClick={() => setCompletionDialogOpen(false)}>Cancel</Button>
           <Button
-            onClick={() => {
-              try {
-                onToggle(task.id);
-                if (completionTimeInput)
-                  dispatch(editTask({ id: task.id, changes: { completedTime: completionTimeInput } }));
-              } catch (e) {}
-              setCompletionDialogOpen(false);
-              setSnackMsg("Task completed");
-              setSnackOpen(true);
-            }}
+            onClick={handleSaveCompletion}
             variant="contained"
           >
             Save
