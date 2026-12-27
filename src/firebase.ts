@@ -17,9 +17,19 @@ import {
   runTransaction,
 } from "firebase/firestore";
 import type { Store } from "@reduxjs/toolkit";
-import { setAll } from "./redux/slices/tasksSlice";
+import { setAll, setTaskUpdatedAt } from "./redux/slices/tasksSlice";
 import { setAllProductivity } from "./redux/slices/productivitySlice";
-import type { DailyIntention, ProductivitySettings, Task } from "./types";
+import type {
+  AppSettings,
+  Category,
+  DailyIntention,
+  DayActivity,
+  LeisureActivity,
+  ProductivitySettings,
+  Resolution,
+  Task,
+  TaskCompletionEvent,
+} from "./types";
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -38,6 +48,18 @@ type SyncPayload = {
   tasks: Task[];
   dailyIntentions: DailyIntention[];
   deletedDailyIntentionIds: string[];
+  dayActivities: DayActivity[];
+  deletedDayActivityIds: string[];
+  leisureActivities: LeisureActivity[];
+  deletedLeisureActivityIds: string[];
+  resolutions: Resolution[];
+  deletedResolutionIds: string[];
+  deletedCategoryIds: string[];
+  deletedTemplateIds: string[];
+  taskCompletionEvents: TaskCompletionEvent[];
+  categories: Category[];
+  templates: Task[];
+  settings: AppSettings;
   productivity: Record<string, unknown>;
   analytics: Record<string, unknown>;
   deletedTaskIds: string[];
@@ -81,21 +103,88 @@ function getDeletedDailyIntentionIds(value: unknown): string[] {
     : [];
 }
 
-function serializeSyncPayload(payload: SyncPayload): string {
-  const normalize = (value: any): any => {
-    if (Array.isArray(value)) return value.map(normalize);
-    if (value && typeof value === "object") {
-      return Object.keys(value)
-        .sort()
-        .reduce<Record<string, unknown>>((result, key) => {
-          result[key] = normalize(value[key]);
-          return result;
-        }, {});
-    }
-    return value;
-  };
+function getRecords<T>(value: unknown): T[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(
+    (item): item is T =>
+      typeof item === "object" &&
+      item !== null &&
+      typeof (item as { id?: unknown }).id === "string",
+  );
+}
 
-  return JSON.stringify(normalize({
+function getIds(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((id): id is string => typeof id === "string")
+    : [];
+}
+
+function recordTimestamp(value: { updatedAt?: string; createdAt?: string }) {
+  const timestamp = Date.parse(value.updatedAt || value.createdAt || "");
+  return Number.isFinite(timestamp) ? timestamp : 0;
+}
+
+function newestRecord<T extends { updatedAt?: string; createdAt?: string }>(
+  remote: T | undefined,
+  local: T | undefined,
+): T | undefined {
+  if (!local) return remote;
+  if (!remote) return local;
+  return recordTimestamp(local) > recordTimestamp(remote) ? local : remote;
+}
+
+function mergeRecords<T extends { id: string; updatedAt?: string; createdAt?: string }>(
+  remote: T[],
+  local: T[],
+): T[] {
+  const records = new Map(remote.map((item) => [item.id, item]));
+  for (const item of local) {
+    const remoteItem = records.get(item.id);
+    if (!remoteItem || recordTimestamp(item) > recordTimestamp(remoteItem))
+      records.set(item.id, item);
+  }
+  return Array.from(records.values());
+}
+
+function normalizeSyncValue(value: any): any {
+  if (Array.isArray(value)) return value.map(normalizeSyncValue);
+  if (value && typeof value === "object") {
+    return Object.keys(value)
+      .sort()
+      .reduce<Record<string, unknown>>((result, key) => {
+        result[key] = normalizeSyncValue(value[key]);
+        return result;
+      }, {});
+  }
+  return value;
+}
+
+function taskContentSignature(task: Task) {
+  const { updatedAt: _updatedAt, ...content } = task;
+  return JSON.stringify(normalizeSyncValue(content));
+}
+
+function mergeTasks(
+  remote: Task[],
+  local: Task[],
+  locallyChangedIds: Set<string>,
+) {
+  const tasks = new Map(remote.map((task) => [task.id, task]));
+  for (const task of local) {
+    const remoteTask = tasks.get(task.id);
+    if (
+      !remoteTask ||
+      locallyChangedIds.has(task.id) ||
+      recordTimestamp(task) > recordTimestamp(remoteTask)
+    ) {
+      tasks.set(task.id, task);
+    }
+  }
+  return Array.from(tasks.values());
+}
+
+function serializeSyncPayload(payload: SyncPayload): string {
+  return JSON.stringify(normalizeSyncValue({
     ...payload,
     tasks: [...payload.tasks].sort((left, right) =>
       String(left?.id ?? "").localeCompare(String(right?.id ?? "")),
@@ -103,7 +192,30 @@ function serializeSyncPayload(payload: SyncPayload): string {
     dailyIntentions: [...payload.dailyIntentions].sort((left, right) =>
       String(left?.id ?? "").localeCompare(String(right?.id ?? "")),
     ),
+    dayActivities: [...payload.dayActivities].sort((left, right) =>
+      String(left?.id ?? "").localeCompare(String(right?.id ?? "")),
+    ),
+    leisureActivities: [...payload.leisureActivities].sort((left, right) =>
+      String(left?.id ?? "").localeCompare(String(right?.id ?? "")),
+    ),
+    resolutions: [...payload.resolutions].sort((left, right) =>
+      String(left?.id ?? "").localeCompare(String(right?.id ?? "")),
+    ),
+    categories: [...payload.categories].sort((left, right) =>
+      String(left?.id ?? "").localeCompare(String(right?.id ?? "")),
+    ),
+    templates: [...payload.templates].sort((left, right) =>
+      String(left?.id ?? "").localeCompare(String(right?.id ?? "")),
+    ),
+    taskCompletionEvents: [...payload.taskCompletionEvents].sort((left, right) =>
+      String(left?.id ?? "").localeCompare(String(right?.id ?? "")),
+    ),
     deletedDailyIntentionIds: [...payload.deletedDailyIntentionIds].sort(),
+    deletedDayActivityIds: [...payload.deletedDayActivityIds].sort(),
+    deletedLeisureActivityIds: [...payload.deletedLeisureActivityIds].sort(),
+    deletedResolutionIds: [...payload.deletedResolutionIds].sort(),
+    deletedCategoryIds: [...payload.deletedCategoryIds].sort(),
+    deletedTemplateIds: [...payload.deletedTemplateIds].sort(),
     deletedTaskIds: [...payload.deletedTaskIds].sort(),
   }));
 }
@@ -177,6 +289,15 @@ export function startSync(store: Store) {
           analytics: emptyAnalytics,
           dailyIntentions: [],
           deletedDailyIntentionIds: [],
+          dayActivities: [],
+          deletedDayActivityIds: [],
+          leisureActivities: [],
+          deletedLeisureActivityIds: [],
+          resolutions: [],
+          deletedResolutionIds: [],
+          deletedCategoryIds: [],
+          deletedTemplateIds: [],
+          taskCompletionEvents: [],
         }));
         store.dispatch(setAllProductivity(emptyProductivity));
       }
@@ -190,6 +311,15 @@ export function startSync(store: Store) {
         analytics: emptyAnalytics,
         dailyIntentions: [],
         deletedDailyIntentionIds: [],
+        dayActivities: [],
+        deletedDayActivityIds: [],
+        leisureActivities: [],
+        deletedLeisureActivityIds: [],
+        resolutions: [],
+        deletedResolutionIds: [],
+        deletedCategoryIds: [],
+        deletedTemplateIds: [],
+        taskCompletionEvents: [],
       }));
       store.dispatch(setAllProductivity(emptyProductivity));
     }
@@ -197,6 +327,7 @@ export function startSync(store: Store) {
 
     const docRef = doc(db, "users", uid);
     const localStateKey = `todo_state_v1_${uid}`;
+    const serverStateKey = `todo_server_state_v1_${uid}`;
     // eslint-disable-next-line no-console
     console.log(`onAuthStateChanged: signed-in uid=${uid}, doc=users/${uid}`);
 
@@ -211,6 +342,23 @@ export function startSync(store: Store) {
           const deletedDailyIntentionIds = getDeletedDailyIntentionIds(
             local.deletedDailyIntentionIds,
           );
+          const dayActivities = getRecords<DayActivity>(local.dayActivities);
+          const deletedDayActivityIds = getIds(local.deletedDayActivityIds);
+          const leisureActivities = getRecords<LeisureActivity>(
+            local.leisureActivities,
+          );
+          const deletedLeisureActivityIds = getIds(
+            local.deletedLeisureActivityIds,
+          );
+          const resolutions = getRecords<Resolution>(local.resolutions);
+          const deletedResolutionIds = getIds(local.deletedResolutionIds);
+          const deletedCategoryIds = getIds(local.deletedCategoryIds);
+          const deletedTemplateIds = getIds(local.deletedTemplateIds);
+          const taskCompletionEvents = getRecords<TaskCompletionEvent>(
+            local.taskCompletionEvents,
+          );
+          const categories = getRecords<Category>(local.categories);
+          const templates = getTasks(local.templates);
           const analytics =
             typeof local.analytics === "object" && local.analytics !== null
               ? local.analytics
@@ -223,6 +371,18 @@ export function startSync(store: Store) {
             analytics,
             dailyIntentions,
             deletedDailyIntentionIds,
+            dayActivities,
+            deletedDayActivityIds,
+            leisureActivities,
+            deletedLeisureActivityIds,
+            resolutions,
+            deletedResolutionIds,
+            deletedCategoryIds,
+            deletedTemplateIds,
+            taskCompletionEvents,
+            categories: categories.length ? categories : undefined,
+            templates,
+            settings: local.settings,
           }));
           store.dispatch(setAllProductivity(productivity));
         }
@@ -230,6 +390,40 @@ export function startSync(store: Store) {
     } catch (error) {
       // eslint-disable-next-line no-console
       console.error("Failed to restore locally saved user data", error);
+    }
+
+    let hasServerBaseline = false;
+    let lastSyncedTasks = new Map<string, Task>();
+    try {
+      const savedServerState = localStorage.getItem(serverStateKey);
+      if (savedServerState) {
+        const parsed: unknown = JSON.parse(savedServerState);
+        if (typeof parsed === "object" && parsed !== null) {
+          lastSyncedTasks = new Map(
+            getTasks((parsed as Record<string, unknown>).tasks).map((task) => [
+              task.id,
+              task,
+            ]),
+          );
+          hasServerBaseline = true;
+        }
+      }
+    } catch (error) {
+      // eslint-disable-next-line no-console
+      console.error("Failed to restore the last synced task snapshot", error);
+    }
+    const dirtyTaskIds = new Set<string>();
+    if (hasServerBaseline) {
+      const localTasks = ((store.getState() as any).tasks?.items || []) as Task[];
+      for (const task of localTasks) {
+        const lastSyncedTask = lastSyncedTasks.get(task.id);
+        if (
+          !lastSyncedTask ||
+          taskContentSignature(task) !== taskContentSignature(lastSyncedTask)
+        ) {
+          dirtyTaskIds.add(task.id);
+        }
+      }
     }
 
     // Track last server payload to avoid read/write loops
@@ -256,6 +450,16 @@ export function startSync(store: Store) {
         .map((task: any) => task?.id)
         .filter((id: unknown): id is string => typeof id === "string"),
     );
+    const getCurrentTaskSignatures = () => {
+      const items = ((store.getState() as any).tasks?.items || []) as Task[];
+      return new Map(
+        items
+          .filter((task) => typeof task?.id === "string")
+          .map((task) => [task.id, taskContentSignature(task)] as const),
+      );
+    };
+    let observedTaskSignatures = getCurrentTaskSignatures();
+    let applyingRemoteSnapshot = false;
     const persistDeletedTaskIds = () => {
       try {
         localStorage.setItem(
@@ -276,7 +480,10 @@ export function startSync(store: Store) {
     let latestPayloadStr = "";
     let hasInitialSnapshot = false;
 
-    const mergeAndWritePayload = async (payload: SyncPayload) =>
+    const mergeAndWritePayload = async (
+      payload: SyncPayload,
+      locallyChangedIds: Set<string>,
+    ) =>
       runTransaction(db, async (transaction) => {
         const snapshot = await transaction.get(docRef);
         const remote = snapshot.data() || {};
@@ -284,46 +491,83 @@ export function startSync(store: Store) {
         const deletedDailyIntentionIds = new Set<string>(
           payload.deletedDailyIntentionIds,
         );
-        if (Array.isArray(remote.deletedTaskIds)) {
-          for (const id of remote.deletedTaskIds) {
-            if (typeof id === "string") tombstones.add(id);
-          }
-        }
+        const deletedDayActivityIds = new Set<string>(
+          payload.deletedDayActivityIds,
+        );
+        const deletedLeisureActivityIds = new Set<string>(
+          payload.deletedLeisureActivityIds,
+        );
+        const deletedResolutionIds = new Set<string>(
+          payload.deletedResolutionIds,
+        );
+        const deletedCategoryIds = new Set<string>(payload.deletedCategoryIds);
+        const deletedTemplateIds = new Set<string>(payload.deletedTemplateIds);
+        for (const id of getIds(remote.deletedTaskIds)) tombstones.add(id);
         for (const id of getDeletedDailyIntentionIds(
           remote.deletedDailyIntentionIds,
         )) {
           deletedDailyIntentionIds.add(id);
         }
+        for (const id of getIds(remote.deletedDayActivityIds))
+          deletedDayActivityIds.add(id);
+        for (const id of getIds(remote.deletedLeisureActivityIds))
+          deletedLeisureActivityIds.add(id);
+        for (const id of getIds(remote.deletedResolutionIds))
+          deletedResolutionIds.add(id);
+        for (const id of getIds(remote.deletedCategoryIds))
+          deletedCategoryIds.add(id);
+        for (const id of getIds(remote.deletedTemplateIds))
+          deletedTemplateIds.add(id);
 
         const remoteTasks = getTasks(remote.tasks);
-        const tasksById = new Map<string, Task>();
-        for (const task of remoteTasks) {
-          if (task?.id && !tombstones.has(task.id)) {
-            tasksById.set(task.id, task);
-          }
-        }
-        for (const task of payload.tasks) {
-          if (task?.id && !tombstones.has(task.id)) {
-            tasksById.set(task.id, task);
-          }
-        }
-        const intentionsById = new Map<string, DailyIntention>();
-        for (const intention of getDailyIntentions(remote.dailyIntentions)) {
-          if (!deletedDailyIntentionIds.has(intention.id))
-            intentionsById.set(intention.id, intention);
-        }
-        for (const intention of payload.dailyIntentions) {
-          if (!deletedDailyIntentionIds.has(intention.id))
-            intentionsById.set(intention.id, intention);
-        }
+        const tasks = mergeTasks(remoteTasks, payload.tasks, locallyChangedIds).filter(
+          (task) => !tombstones.has(task.id),
+        );
+        const dailyIntentions = mergeRecords(
+          getDailyIntentions(remote.dailyIntentions),
+          payload.dailyIntentions,
+        ).filter((item) => !deletedDailyIntentionIds.has(item.id));
+        const dayActivities = mergeRecords(
+          getRecords<DayActivity>(remote.dayActivities),
+          payload.dayActivities,
+        ).filter((item) => !deletedDayActivityIds.has(item.id));
+        const leisureActivities = mergeRecords(
+          getRecords<LeisureActivity>(remote.leisureActivities),
+          payload.leisureActivities,
+        ).filter((item) => !deletedLeisureActivityIds.has(item.id));
+        const resolutions = mergeRecords(
+          getRecords<Resolution>(remote.resolutions),
+          payload.resolutions,
+        ).filter((item) => !deletedResolutionIds.has(item.id));
+        const categories = mergeRecords(
+          getRecords<Category>(remote.categories),
+          payload.categories,
+        ).filter((item) => !deletedCategoryIds.has(item.id));
+        const templates = mergeRecords(
+          getTasks(remote.templates),
+          payload.templates,
+        ).filter((item) => !deletedTemplateIds.has(item.id));
+        const taskCompletionEvents = mergeRecords(
+          getRecords<TaskCompletionEvent>(remote.taskCompletionEvents),
+          payload.taskCompletionEvents,
+        );
 
         const committedPayload: SyncPayload = {
           ...payload,
-          tasks: Array.from(tasksById.values()),
-          dailyIntentions: Array.from(intentionsById.values()),
-          deletedDailyIntentionIds: Array.from(
-            deletedDailyIntentionIds,
-          ).sort(),
+          tasks,
+          dailyIntentions,
+          dayActivities,
+          leisureActivities,
+          resolutions,
+          categories,
+          templates,
+          taskCompletionEvents,
+          deletedDailyIntentionIds: Array.from(deletedDailyIntentionIds).sort(),
+          deletedDayActivityIds: Array.from(deletedDayActivityIds).sort(),
+          deletedLeisureActivityIds: Array.from(deletedLeisureActivityIds).sort(),
+          deletedResolutionIds: Array.from(deletedResolutionIds).sort(),
+          deletedCategoryIds: Array.from(deletedCategoryIds).sort(),
+          deletedTemplateIds: Array.from(deletedTemplateIds).sort(),
           deletedTaskIds: Array.from(tombstones).sort(),
         };
         transaction.set(
@@ -347,9 +591,34 @@ export function startSync(store: Store) {
 
       const payload = latestPayload;
       const payloadStr = latestPayloadStr;
+      const changedTaskIds = new Set(dirtyTaskIds);
       writeInFlight = true;
       try {
-        const committedPayload = await mergeAndWritePayload(payload);
+        const committedPayload = await mergeAndWritePayload(
+          payload,
+          changedTaskIds,
+        );
+        const committedTasks = new Map(
+          committedPayload.tasks.map((task) => [task.id, task]),
+        );
+        const currentTasks = new Map(
+          (((store.getState() as any).tasks?.items || []) as Task[]).map(
+            (task) => [task.id, task],
+          ),
+        );
+        for (const id of changedTaskIds) {
+          const currentTask = currentTasks.get(id);
+          const committedTask = committedTasks.get(id);
+          if (
+            deletedTaskIds.has(id) ||
+            (currentTask &&
+              committedTask &&
+              taskContentSignature(currentTask) ===
+                taskContentSignature(committedTask))
+          ) {
+            dirtyTaskIds.delete(id);
+          }
+        }
         lastServerPayload = serializeSyncPayload(committedPayload);
         if (latestPayloadStr === payloadStr) {
           latestPayload = committedPayload;
@@ -417,68 +686,177 @@ export function startSync(store: Store) {
       const remoteDeletedDailyIntentionIds = getDeletedDailyIntentionIds(
         data.deletedDailyIntentionIds,
       );
+      const remoteDeletedDayActivityIds = getIds(data.deletedDayActivityIds);
+      const remoteDeletedLeisureActivityIds = getIds(
+        data.deletedLeisureActivityIds,
+      );
+      const remoteDeletedResolutionIds = getIds(data.deletedResolutionIds);
+      const remoteDeletedCategoryIds = getIds(data.deletedCategoryIds);
+      const remoteDeletedTemplateIds = getIds(data.deletedTemplateIds);
       for (const id of remoteDeletedTaskIds) deletedTaskIds.add(id);
       persistDeletedTaskIds();
 
       const tasksPayload = getTasks(data.tasks);
       const dailyIntentionsPayload = getDailyIntentions(data.dailyIntentions);
+      const dayActivitiesPayload = getRecords<DayActivity>(data.dayActivities);
+      const leisureActivitiesPayload = getRecords<LeisureActivity>(
+        data.leisureActivities,
+      );
+      const resolutionsPayload = getRecords<Resolution>(data.resolutions);
+      const categoriesPayload = getRecords<Category>(data.categories);
+      const templatesPayload = getTasks(data.templates);
+      const taskCompletionEventsPayload = getRecords<TaskCompletionEvent>(
+        data.taskCompletionEvents,
+      );
       const productivityPayload = data.productivity || {};
       const remotePayload: SyncPayload = {
         tasks: tasksPayload,
         dailyIntentions: dailyIntentionsPayload,
         deletedDailyIntentionIds: remoteDeletedDailyIntentionIds,
+        dayActivities: dayActivitiesPayload,
+        deletedDayActivityIds: remoteDeletedDayActivityIds,
+        leisureActivities: leisureActivitiesPayload,
+        deletedLeisureActivityIds: remoteDeletedLeisureActivityIds,
+        resolutions: resolutionsPayload,
+        deletedResolutionIds: remoteDeletedResolutionIds,
+        deletedCategoryIds: remoteDeletedCategoryIds,
+        deletedTemplateIds: remoteDeletedTemplateIds,
+        categories: categoriesPayload,
+        templates: templatesPayload,
+        taskCompletionEvents: taskCompletionEventsPayload,
+        settings: data.settings || {},
         productivity: productivityPayload,
         analytics: data.analytics || {},
         deletedTaskIds: remoteDeletedTaskIds,
       };
       lastServerPayload = serializeSyncPayload(remotePayload);
 
-      // Merge server tasks with local tasks by id to avoid accidental
-      // overwrites where the server payload may be missing recently
-      // created local tasks (e.g. multi-tab races or transient writes).
       try {
         const state = store.getState() as any;
         const localTasks: Task[] = state.tasks?.items || [];
         const localDailyIntentions: DailyIntention[] =
           state.tasks?.dailyIntentions || [];
+        const localDayActivities: DayActivity[] =
+          state.tasks?.dayActivities || [];
+        const localLeisureActivities: LeisureActivity[] =
+          state.tasks?.leisureActivities || [];
+        const localResolutions: Resolution[] = state.tasks?.resolutions || [];
+        const localCategories: Category[] = state.tasks?.categories || [];
+        const localTemplates: Task[] = state.tasks?.templates || [];
+        const localTaskCompletionEvents: TaskCompletionEvent[] =
+          state.tasks?.taskCompletionEvents || [];
         const mergedDeletedDailyIntentionIds = new Set<string>(
           remoteDeletedDailyIntentionIds,
         );
         for (const id of state.tasks?.deletedDailyIntentionIds || [])
           mergedDeletedDailyIntentionIds.add(id);
+        const mergedDeletedDayActivityIds = new Set<string>(
+          remoteDeletedDayActivityIds,
+        );
+        for (const id of state.tasks?.deletedDayActivityIds || [])
+          mergedDeletedDayActivityIds.add(id);
+        const mergedDeletedLeisureActivityIds = new Set<string>(
+          remoteDeletedLeisureActivityIds,
+        );
+        for (const id of state.tasks?.deletedLeisureActivityIds || [])
+          mergedDeletedLeisureActivityIds.add(id);
+        const mergedDeletedResolutionIds = new Set<string>(
+          remoteDeletedResolutionIds,
+        );
+        for (const id of state.tasks?.deletedResolutionIds || [])
+          mergedDeletedResolutionIds.add(id);
+        const mergedDeletedCategoryIds = new Set<string>(
+          remoteDeletedCategoryIds,
+        );
+        for (const id of state.tasks?.deletedCategoryIds || [])
+          mergedDeletedCategoryIds.add(id);
+        const mergedDeletedTemplateIds = new Set<string>(
+          remoteDeletedTemplateIds,
+        );
+        for (const id of state.tasks?.deletedTemplateIds || [])
+          mergedDeletedTemplateIds.add(id);
         const analyticsPayload = data.analytics || state.tasks?.analytics || {};
-
-        const map = new Map<string, Task>();
-        for (const s of tasksPayload) {
-          if (!s || !s.id || deletedTaskIds.has(s.id)) continue;
-          map.set(s.id, s);
-        }
-        // overlay local items so local wins
-        for (const t of localTasks) {
-          if (t && t.id && !deletedTaskIds.has(t.id)) map.set(t.id, t);
-        }
-
-        const mergedTasks = Array.from(map.values());
+        const mergedTasks = mergeTasks(tasksPayload, localTasks, dirtyTaskIds).filter(
+          (task) => !deletedTaskIds.has(task.id),
+        );
         const mergedDeletedTaskIds = Array.from(deletedTaskIds).sort();
-        const intentionsById = new Map<string, DailyIntention>();
-        for (const intention of dailyIntentionsPayload) {
-          if (!mergedDeletedDailyIntentionIds.has(intention.id))
-            intentionsById.set(intention.id, intention);
-        }
-        for (const intention of localDailyIntentions) {
-          if (!mergedDeletedDailyIntentionIds.has(intention.id))
-            intentionsById.set(intention.id, intention);
-        }
-        const mergedDailyIntentions = Array.from(intentionsById.values());
         const mergedDeletedDailyIntentionIdsList = Array.from(
           mergedDeletedDailyIntentionIds,
         ).sort();
-
+        const mergedDeletedDayActivityIdsList = Array.from(
+          mergedDeletedDayActivityIds,
+        ).sort();
+        const mergedDeletedLeisureActivityIdsList = Array.from(
+          mergedDeletedLeisureActivityIds,
+        ).sort();
+        const mergedDeletedResolutionIdsList = Array.from(
+          mergedDeletedResolutionIds,
+        ).sort();
+        const mergedDailyIntentions = mergeRecords(
+          dailyIntentionsPayload,
+          localDailyIntentions,
+        ).filter((item) => !mergedDeletedDailyIntentionIds.has(item.id));
+        const mergedDayActivities = mergeRecords(
+          dayActivitiesPayload,
+          localDayActivities,
+        ).filter((item) => !mergedDeletedDayActivityIds.has(item.id));
+        const mergedLeisureActivities = mergeRecords(
+          leisureActivitiesPayload,
+          localLeisureActivities,
+        ).filter((item) => !mergedDeletedLeisureActivityIds.has(item.id));
+        const mergedResolutions = mergeRecords(
+          resolutionsPayload,
+          localResolutions,
+        ).filter((item) => !mergedDeletedResolutionIds.has(item.id));
+        const mergedCategories = mergeRecords(
+          categoriesPayload,
+          localCategories,
+        ).filter((item) => !mergedDeletedCategoryIds.has(item.id));
+        const mergedTemplates = mergeRecords(
+          templatesPayload,
+          localTemplates,
+        ).filter((item) => !mergedDeletedTemplateIds.has(item.id));
+        const mergedTaskCompletionEvents = mergeRecords(
+          taskCompletionEventsPayload,
+          localTaskCompletionEvents,
+        );
+        const mergedDeletedCategoryIdsList = Array.from(
+          mergedDeletedCategoryIds,
+        ).sort();
+        const mergedDeletedTemplateIdsList = Array.from(
+          mergedDeletedTemplateIds,
+        ).sort();
+        const settingsPayload =
+          newestRecord(
+            data.settings as AppSettings | undefined,
+            state.tasks?.settings as AppSettings | undefined,
+          ) || state.tasks?.settings || {};
+        const productiveSettings =
+          newestRecord(
+            isProductivitySettings(data.productivity)
+              ? data.productivity
+              : undefined,
+            isProductivitySettings(state.productivity)
+              ? state.productivity
+              : undefined,
+          ) || state.productivity || {};
         const mergedPayload: SyncPayload = {
           tasks: mergedTasks,
           dailyIntentions: mergedDailyIntentions,
           deletedDailyIntentionIds: mergedDeletedDailyIntentionIdsList,
-          productivity: productivityPayload,
+          dayActivities: mergedDayActivities,
+          deletedDayActivityIds: mergedDeletedDayActivityIdsList,
+          leisureActivities: mergedLeisureActivities,
+          deletedLeisureActivityIds: mergedDeletedLeisureActivityIdsList,
+          resolutions: mergedResolutions,
+          deletedResolutionIds: mergedDeletedResolutionIdsList,
+          deletedCategoryIds: mergedDeletedCategoryIdsList,
+          deletedTemplateIds: mergedDeletedTemplateIdsList,
+          categories: mergedCategories,
+          templates: mergedTemplates,
+          taskCompletionEvents: mergedTaskCompletionEvents,
+          settings: settingsPayload,
+          productivity: productiveSettings,
           analytics: analyticsPayload,
           deletedTaskIds: mergedDeletedTaskIds,
         };
@@ -491,20 +869,67 @@ export function startSync(store: Store) {
           dailyIntentions: localDailyIntentions,
           deletedDailyIntentionIds:
             state.tasks?.deletedDailyIntentionIds || [],
+          dayActivities: localDayActivities,
+          deletedDayActivityIds: state.tasks?.deletedDayActivityIds || [],
+          leisureActivities: localLeisureActivities,
+          deletedLeisureActivityIds:
+            state.tasks?.deletedLeisureActivityIds || [],
+          resolutions: localResolutions,
+          deletedResolutionIds: state.tasks?.deletedResolutionIds || [],
+          deletedCategoryIds: state.tasks?.deletedCategoryIds || [],
+          deletedTemplateIds: state.tasks?.deletedTemplateIds || [],
+          categories: localCategories,
+          templates: localTemplates,
+          taskCompletionEvents: localTaskCompletionEvents,
+          settings: state.tasks?.settings || {},
           productivity: state.productivity || {},
           analytics: state.tasks?.analytics || {},
           deletedTaskIds: mergedDeletedTaskIds,
         };
         if (serializeSyncPayload(localPayload) !== mergedStr) {
-          store.dispatch(setAll({
-            items: mergedTasks,
-            analytics: analyticsPayload,
-            dailyIntentions: mergedDailyIntentions,
-            deletedDailyIntentionIds: mergedDeletedDailyIntentionIdsList,
-          }));
-          store.dispatch(setAllProductivity(productivityPayload));
+          applyingRemoteSnapshot = true;
+          try {
+            store.dispatch(setAll({
+              items: mergedTasks,
+              analytics: analyticsPayload,
+              dailyIntentions: mergedDailyIntentions,
+              deletedDailyIntentionIds: mergedDeletedDailyIntentionIdsList,
+              dayActivities: mergedDayActivities,
+              deletedDayActivityIds: mergedDeletedDayActivityIdsList,
+              leisureActivities: mergedLeisureActivities,
+              deletedLeisureActivityIds: mergedDeletedLeisureActivityIdsList,
+              resolutions: mergedResolutions,
+              deletedResolutionIds: mergedDeletedResolutionIdsList,
+              deletedCategoryIds: mergedDeletedCategoryIdsList,
+              deletedTemplateIds: mergedDeletedTemplateIdsList,
+              categories: mergedCategories,
+              templates: mergedTemplates,
+              taskCompletionEvents: mergedTaskCompletionEvents,
+              settings: settingsPayload,
+            }));
+            store.dispatch(setAllProductivity(productiveSettings));
+          } finally {
+            applyingRemoteSnapshot = false;
+            observedTaskSignatures = getCurrentTaskSignatures();
+            knownTaskIds = new Set(mergedTasks.map((task) => task.id));
+          }
+          try {
+            localStorage.setItem(localStateKey, JSON.stringify(mergedPayload));
+          } catch (error) {
+            // eslint-disable-next-line no-console
+            console.error("Failed to persist synced user data locally", error);
+          }
         }
         if (mergedStr !== lastServerPayload) scheduleWrite(mergedPayload);
+        try {
+          localStorage.setItem(
+            serverStateKey,
+            JSON.stringify({ tasks: tasksPayload }),
+          );
+        } catch (error) {
+          // eslint-disable-next-line no-console
+          console.error("Failed to persist the latest synced task snapshot", error);
+        }
       } catch (e) {
         // eslint-disable-next-line no-console
         console.error("Error merging local and server state", e);
@@ -516,8 +941,30 @@ export function startSync(store: Store) {
 
     const unsubscribeStore = store.subscribe(() => {
       try {
-        const state = store.getState() as any;
-        const localTasks: Task[] = state.tasks?.items || [];
+        let state = store.getState() as any;
+        let localTasks: Task[] = state.tasks?.items || [];
+        if (applyingRemoteSnapshot) {
+          observedTaskSignatures = getCurrentTaskSignatures();
+          return;
+        }
+        const currentSignatures = getCurrentTaskSignatures();
+        const changedTaskIds = Array.from(currentSignatures.keys()).filter(
+          (id) => observedTaskSignatures.get(id) !== currentSignatures.get(id),
+        );
+        observedTaskSignatures = currentSignatures;
+        for (const id of changedTaskIds) dirtyTaskIds.add(id);
+        if (changedTaskIds.length) {
+          const previousTaskUpdates = localTasks
+            .filter((task) => changedTaskIds.includes(task.id))
+            .map((task) => Date.parse(task.updatedAt || ""))
+            .filter(Number.isFinite);
+          const updatedAt = new Date(
+            Math.max(Date.now(), ...previousTaskUpdates.map((time) => time + 1)),
+          ).toISOString();
+          store.dispatch(setTaskUpdatedAt({ ids: changedTaskIds, updatedAt }));
+          state = store.getState() as any;
+          localTasks = state.tasks?.items || [];
+        }
         const currentTaskIds = new Set<string>(
           localTasks
             .map((task) => task?.id)
@@ -534,6 +981,20 @@ export function startSync(store: Store) {
           dailyIntentions: state.tasks?.dailyIntentions || [],
           deletedDailyIntentionIds:
             state.tasks?.deletedDailyIntentionIds || [],
+          dayActivities: state.tasks?.dayActivities || [],
+          deletedDayActivityIds:
+            state.tasks?.deletedDayActivityIds || [],
+          leisureActivities: state.tasks?.leisureActivities || [],
+          deletedLeisureActivityIds:
+            state.tasks?.deletedLeisureActivityIds || [],
+          resolutions: state.tasks?.resolutions || [],
+          deletedResolutionIds: state.tasks?.deletedResolutionIds || [],
+          categories: state.tasks?.categories || [],
+          templates: state.tasks?.templates || [],
+          taskCompletionEvents: state.tasks?.taskCompletionEvents || [],
+          deletedCategoryIds: state.tasks?.deletedCategoryIds || [],
+          deletedTemplateIds: state.tasks?.deletedTemplateIds || [],
+          settings: state.tasks?.settings || {},
           productivity: state.productivity || {},
           analytics: state.tasks?.analytics || {},
           deletedTaskIds: Array.from(deletedTaskIds).sort(),
@@ -560,6 +1021,20 @@ export function startSync(store: Store) {
       dailyIntentions: state.tasks?.dailyIntentions || [],
       deletedDailyIntentionIds:
         state.tasks?.deletedDailyIntentionIds || [],
+      dayActivities: state.tasks?.dayActivities || [],
+      deletedDayActivityIds:
+        state.tasks?.deletedDayActivityIds || [],
+      leisureActivities: state.tasks?.leisureActivities || [],
+      deletedLeisureActivityIds:
+        state.tasks?.deletedLeisureActivityIds || [],
+      resolutions: state.tasks?.resolutions || [],
+      deletedResolutionIds: state.tasks?.deletedResolutionIds || [],
+      categories: state.tasks?.categories || [],
+      templates: state.tasks?.templates || [],
+      taskCompletionEvents: state.tasks?.taskCompletionEvents || [],
+      deletedCategoryIds: state.tasks?.deletedCategoryIds || [],
+      deletedTemplateIds: state.tasks?.deletedTemplateIds || [],
+      settings: state.tasks?.settings || {},
       productivity: state.productivity || {},
       analytics: state.tasks?.analytics || {},
       deletedTaskIds: Array.from(deletedTaskIds).sort(),

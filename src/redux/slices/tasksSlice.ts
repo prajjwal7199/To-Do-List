@@ -8,6 +8,11 @@ import type {
   RecurringPattern,
   Analytics,
   DailyIntention,
+  DayActivity,
+  DayActivityIcon,
+  LeisureActivity,
+  Resolution,
+  TaskCompletionEvent,
 } from "../../types";
 import { getLocalDateKey, getPreviousDateKey } from "../../utils/streaks";
 
@@ -15,6 +20,15 @@ const initialState: TasksState = {
   items: [],
   dailyIntentions: [],
   deletedDailyIntentionIds: [],
+  dayActivities: [],
+  deletedDayActivityIds: [],
+  leisureActivities: [],
+  deletedLeisureActivityIds: [],
+  resolutions: [],
+  deletedResolutionIds: [],
+  deletedCategoryIds: [],
+  deletedTemplateIds: [],
+  taskCompletionEvents: [],
   categories: [
     { id: "1", name: "Work", color: "#3b82f6" },
     { id: "2", name: "Personal", color: "#10b981" },
@@ -81,6 +95,15 @@ const tasksSlice = createSlice({
         state.items = [];
         state.dailyIntentions = [];
         state.deletedDailyIntentionIds = [];
+        state.dayActivities = [];
+        state.deletedDayActivityIds = [];
+        state.leisureActivities = [];
+        state.deletedLeisureActivityIds = [];
+        state.resolutions = [];
+        state.deletedResolutionIds = [];
+        state.deletedCategoryIds = [];
+        state.deletedTemplateIds = [];
+        state.taskCompletionEvents = [];
         return;
       }
       if (Array.isArray(payload)) {
@@ -96,6 +119,24 @@ const tasksSlice = createSlice({
           state.dailyIntentions = payload.dailyIntentions;
         if (Array.isArray(payload.deletedDailyIntentionIds))
           state.deletedDailyIntentionIds = payload.deletedDailyIntentionIds;
+        if (Array.isArray(payload.dayActivities))
+          state.dayActivities = payload.dayActivities;
+        if (Array.isArray(payload.deletedDayActivityIds))
+          state.deletedDayActivityIds = payload.deletedDayActivityIds;
+        if (Array.isArray(payload.leisureActivities))
+          state.leisureActivities = payload.leisureActivities;
+        if (Array.isArray(payload.deletedLeisureActivityIds))
+          state.deletedLeisureActivityIds = payload.deletedLeisureActivityIds;
+        if (Array.isArray(payload.resolutions))
+          state.resolutions = payload.resolutions;
+        if (Array.isArray(payload.deletedResolutionIds))
+          state.deletedResolutionIds = payload.deletedResolutionIds;
+        if (Array.isArray(payload.deletedCategoryIds))
+          state.deletedCategoryIds = payload.deletedCategoryIds;
+        if (Array.isArray(payload.deletedTemplateIds))
+          state.deletedTemplateIds = payload.deletedTemplateIds;
+        if (Array.isArray(payload.taskCompletionEvents))
+          state.taskCompletionEvents = payload.taskCompletionEvents;
         if (payload.categories) state.categories = payload.categories;
         if (payload.templates) state.templates = payload.templates;
         if (payload.analytics) state.analytics = payload.analytics;
@@ -127,6 +168,8 @@ const tasksSlice = createSlice({
             id: nanoid(),
             title: title.trim(),
             checkedDates: [],
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
           } satisfies DailyIntention,
         };
       },
@@ -138,7 +181,10 @@ const tasksSlice = createSlice({
       const intention = state.dailyIntentions.find(
         (item) => item.id === action.payload.id,
       );
-      if (intention) intention.title = action.payload.title.trim();
+      if (intention) {
+        intention.title = action.payload.title.trim();
+        intention.updatedAt = new Date().toISOString();
+      }
     },
     deleteDailyIntention(state, action: PayloadAction<string>) {
       state.dailyIntentions = state.dailyIntentions.filter(
@@ -159,6 +205,189 @@ const tasksSlice = createSlice({
       intention.checkedDates = intention.checkedDates.includes(action.payload.date)
         ? intention.checkedDates.filter((date) => date !== action.payload.date)
         : [...intention.checkedDates, action.payload.date];
+      intention.updatedAt = new Date().toISOString();
+    },
+    addDayActivity: {
+      reducer(state, action: PayloadAction<DayActivity>) {
+        state.deletedDayActivityIds = state.deletedDayActivityIds.filter(
+          (id) => id !== action.payload.id,
+        );
+        state.dayActivities.push(action.payload);
+      },
+      prepare(activity: {
+        date: string;
+        title: string;
+        startMinute: number;
+        endMinute: number;
+        icon: DayActivityIcon;
+      }) {
+        const now = new Date().toISOString();
+        return {
+          payload: {
+            ...activity,
+            id: nanoid(),
+            createdAt: now,
+            updatedAt: now,
+          } satisfies DayActivity,
+        };
+      },
+    },
+    editDayActivity(
+      state,
+      action: PayloadAction<{ id: string; changes: Partial<DayActivity> }>,
+    ) {
+      const activity = state.dayActivities.find(
+        (item) => item.id === action.payload.id,
+      );
+      if (activity) {
+        Object.assign(activity, action.payload.changes, {
+          updatedAt: new Date().toISOString(),
+        });
+      }
+    },
+    deleteDayActivity(state, action: PayloadAction<string>) {
+      state.dayActivities = state.dayActivities.filter(
+        (item) => item.id !== action.payload,
+      );
+      if (!state.deletedDayActivityIds.includes(action.payload))
+        state.deletedDayActivityIds.push(action.payload);
+    },
+    addLeisureActivity: {
+      reducer(state, action: PayloadAction<LeisureActivity>) {
+        state.deletedLeisureActivityIds =
+          state.deletedLeisureActivityIds.filter(
+            (id) => id !== action.payload.id,
+          );
+        state.leisureActivities.push(action.payload);
+      },
+      prepare(activity: {
+        title: string;
+        description: string;
+        icon: DayActivityIcon;
+      }) {
+        const now = new Date().toISOString();
+        return {
+          payload: {
+            ...activity,
+            id: nanoid(),
+            createdAt: now,
+            updatedAt: now,
+          } satisfies LeisureActivity,
+        };
+      },
+    },
+    editLeisureActivity(
+      state,
+      action: PayloadAction<{
+        id: string;
+        changes: Pick<LeisureActivity, "title" | "description" | "icon">;
+      }>,
+    ) {
+      const activity = state.leisureActivities.find(
+        (item) => item.id === action.payload.id,
+      );
+      if (activity) {
+        Object.assign(activity, action.payload.changes, {
+          updatedAt: new Date().toISOString(),
+        });
+      }
+    },
+    deleteLeisureActivity(state, action: PayloadAction<string>) {
+      state.leisureActivities = state.leisureActivities.filter(
+        (item) => item.id !== action.payload,
+      );
+      if (!state.deletedLeisureActivityIds.includes(action.payload))
+        state.deletedLeisureActivityIds.push(action.payload);
+    },
+    addResolution: {
+      reducer(state, action: PayloadAction<Resolution>) {
+        state.deletedResolutionIds = state.deletedResolutionIds.filter(
+          (id) => id !== action.payload.id,
+        );
+        state.resolutions.push(action.payload);
+      },
+      prepare(title: string) {
+        const now = new Date().toISOString();
+        return {
+          payload: {
+            id: nanoid(),
+            title: title.trim(),
+            checkedDates: [],
+            createdAt: now,
+            updatedAt: now,
+          } satisfies Resolution,
+        };
+      },
+    },
+    editResolution(
+      state,
+      action: PayloadAction<{ id: string; title: string }>,
+    ) {
+      const resolution = state.resolutions.find(
+        (item) => item.id === action.payload.id,
+      );
+      if (resolution) {
+        resolution.title = action.payload.title.trim();
+        resolution.updatedAt = new Date().toISOString();
+      }
+    },
+    toggleResolution(
+      state,
+      action: PayloadAction<{ id: string; date: string }>,
+    ) {
+      const resolution = state.resolutions.find(
+        (item) => item.id === action.payload.id,
+      );
+      if (!resolution) return;
+      resolution.checkedDates = resolution.checkedDates.includes(action.payload.date)
+        ? resolution.checkedDates.filter((date) => date !== action.payload.date)
+        : [...resolution.checkedDates, action.payload.date];
+      resolution.updatedAt = new Date().toISOString();
+    },
+    deleteResolution(state, action: PayloadAction<string>) {
+      state.resolutions = state.resolutions.filter(
+        (item) => item.id !== action.payload,
+      );
+      if (!state.deletedResolutionIds.includes(action.payload))
+        state.deletedResolutionIds.push(action.payload);
+    },
+    setTaskUpdatedAt(
+      state,
+      action: PayloadAction<{ ids: string[]; updatedAt: string }>,
+    ) {
+      const changedIds = new Set(action.payload.ids);
+      for (const task of state.items) {
+        if (changedIds.has(task.id)) task.updatedAt = action.payload.updatedAt;
+      }
+    },
+    hideTaskCompletionEvent(
+      state,
+      action: PayloadAction<TaskCompletionEvent>,
+    ) {
+      const existing = state.taskCompletionEvents.find(
+        (event) => event.id === action.payload.id,
+      );
+      const previousTimestamp = Date.parse(
+        existing?.updatedAt ||
+          existing?.createdAt ||
+          action.payload.createdAt,
+      );
+      const updatedAt = new Date(
+        Math.max(
+          Date.now(),
+          Number.isFinite(previousTimestamp) ? previousTimestamp + 1 : Date.now(),
+        ),
+      ).toISOString();
+      if (existing) {
+        existing.deletedAt = updatedAt;
+        existing.updatedAt = updatedAt;
+      } else {
+        state.taskCompletionEvents.push({
+          ...action.payload,
+          deletedAt: updatedAt,
+          updatedAt,
+        });
+      }
     },
     addTask: {
       reducer(state, action: PayloadAction<Task>) {
@@ -192,6 +421,7 @@ const tasksSlice = createSlice({
             backlog: !!payload.backlog,
             date: payload.date,
             createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
             category:
               payload.category ??
               (initialState.categories.find((c) => c.name.toLowerCase() === "personal")?.id ||
@@ -234,52 +464,78 @@ const tasksSlice = createSlice({
       }
       state.items = state.items.filter((x) => x.id !== id);
     },
-    toggleComplete(state, action: PayloadAction<string>) {
-      const t = state.items.find((x) => x.id === action.payload);
-      if (t) {
-        const newVal = !t.completed;
-        t.completed = newVal;
-        // if subtasks exist, toggle them to match parent
-        if (t.subtasks && t.subtasks.length > 0) {
-          for (const s of t.subtasks) s.completed = newVal;
-        }
-
-        //Record analytics when completing
-        if (newVal) {
-          const today = getLocalDateKey();
-          let record = state.analytics.completionHistory.find(
-            (r) => r.date === today,
-          );
-          if (!record) {
-            record = { date: today, completed: 0, total: 0, categories: {} };
-            state.analytics.completionHistory.push(record);
-          }
-          record.completed += 1;
-
-          if (t.category) {
-            record.categories[t.category] =
-              (record.categories[t.category] || 0) + 1;
-          }
-
-          refreshStreaks(state.analytics);
-        }
-
-        // update dependent tasks: tasks that depend on this task
-        for (const dep of state.items.filter(
-          (x) => x.dependsOn && x.dependsOn.taskId === t.id,
-        )) {
+    toggleComplete: {
+      reducer(
+        state,
+        action: PayloadAction<{
+          id: string;
+          completedAt: string;
+          eventId: string;
+        }>,
+      ) {
+        const t = state.items.find((x) => x.id === action.payload.id);
+        if (t) {
+          const newVal = !t.completed;
+          t.completed = newVal;
+          t.updatedAt = action.payload.completedAt;
+          t.completedAt = newVal ? action.payload.completedAt : undefined;
           if (newVal) {
-            // parent completed: set availableAt to now + delaySeconds
-            const delay = dep.dependsOn?.delaySeconds || 0;
-            const at = new Date(Date.now() + (delay || 0) * 1000).toISOString();
-            dep.availableAt = at;
-          } else {
-            // parent became incomplete: clear availability and mark dependent incomplete
-            dep.availableAt = undefined;
-            dep.completed = false;
+            state.taskCompletionEvents.push({
+              id: action.payload.eventId,
+              taskId: t.id,
+              title: t.title,
+              completedAt: action.payload.completedAt,
+              createdAt: action.payload.completedAt,
+            });
+          }
+          // if subtasks exist, toggle them to match parent
+          if (t.subtasks && t.subtasks.length > 0) {
+            for (const s of t.subtasks) s.completed = newVal;
+          }
+
+          //Record analytics when completing
+          if (newVal) {
+            const today = getLocalDateKey();
+            let record = state.analytics.completionHistory.find(
+              (r) => r.date === today,
+            );
+            if (!record) {
+              record = { date: today, completed: 0, total: 0, categories: {} };
+              state.analytics.completionHistory.push(record);
+            }
+            record.completed += 1;
+
+            if (t.category) {
+              record.categories[t.category] =
+                (record.categories[t.category] || 0) + 1;
+            }
+
+            refreshStreaks(state.analytics);
+          }
+
+          // update dependent tasks: tasks that depend on this task
+          for (const dep of state.items.filter(
+            (x) => x.dependsOn && x.dependsOn.taskId === t.id,
+          )) {
+            if (newVal) {
+              // parent completed: set availableAt to now + delaySeconds
+              const delay = dep.dependsOn?.delaySeconds || 0;
+              const at = new Date(Date.now() + (delay || 0) * 1000).toISOString();
+              dep.availableAt = at;
+            } else {
+              // parent became incomplete: clear availability and mark dependent incomplete
+              dep.availableAt = undefined;
+              dep.completed = false;
+            }
           }
         }
-      }
+      },
+      prepare(id: string) {
+        const completedAt = new Date().toISOString();
+        return {
+          payload: { id, completedAt, eventId: nanoid() },
+        };
+      },
     },
     assignDate(state, action: PayloadAction<{ id: string; date?: string }>) {
       const t = state.items.find((x) => x.id === action.payload.id);
@@ -536,6 +792,8 @@ const tasksSlice = createSlice({
     addCategory(state, action: PayloadAction<{ name: string; color: string }>) {
       state.categories.push({
         id: nanoid(),
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
         ...action.payload,
       });
     },
@@ -547,12 +805,15 @@ const tasksSlice = createSlice({
       if (c) {
         if (action.payload.name) c.name = action.payload.name;
         if (action.payload.color) c.color = action.payload.color;
+        c.updatedAt = new Date().toISOString();
       }
     },
     deleteCategory(state, action: PayloadAction<string>) {
       state.categories = state.categories.filter(
         (x) => x.id !== action.payload,
       );
+      if (!state.deletedCategoryIds.includes(action.payload))
+        state.deletedCategoryIds.push(action.payload);
       //Remove category from all tasks
       state.items.forEach((t) => {
         if (t.category === action.payload) {
@@ -570,6 +831,8 @@ const tasksSlice = createSlice({
       const template = {
         ...t,
         id: nanoid(),
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
         isTemplate: true,
         templateName: action.payload.templateName,
         completed: false,
@@ -580,6 +843,8 @@ const tasksSlice = createSlice({
     },
     deleteTemplate(state, action: PayloadAction<string>) {
       state.templates = state.templates.filter((x) => x.id !== action.payload);
+      if (!state.deletedTemplateIds.includes(action.payload))
+        state.deletedTemplateIds.push(action.payload);
     },
     // Duplicate task
     duplicateTask(state, action: PayloadAction<string>) {
@@ -613,14 +878,52 @@ const tasksSlice = createSlice({
       }
       state.items = state.items.filter((task) => !idsToDelete.has(task.id));
     },
-    bulkComplete(
-      state,
-      action: PayloadAction<{ ids: string[]; completed: boolean }>,
-    ) {
-      action.payload.ids.forEach((id) => {
-        const t = state.items.find((x) => x.id === id);
-        if (t) t.completed = action.payload.completed;
-      });
+    bulkComplete: {
+      reducer(
+        state,
+        action: PayloadAction<{
+          ids: string[];
+          completed: boolean;
+          completedAt: string;
+          eventIds: { taskId: string; id: string }[];
+        }>,
+      ) {
+        const eventIds = new Map(
+          action.payload.eventIds.map((event) => [event.taskId, event.id]),
+        );
+        action.payload.ids.forEach((id) => {
+          const task = state.items.find((item) => item.id === id);
+          if (!task) return;
+          const wasCompleted = task.completed;
+          task.completed = action.payload.completed;
+          task.completedAt = action.payload.completed
+            ? action.payload.completedAt
+            : undefined;
+          task.updatedAt = action.payload.completedAt;
+          if (!wasCompleted && action.payload.completed) {
+            const eventId = eventIds.get(id);
+            if (eventId) {
+              state.taskCompletionEvents.push({
+                id: eventId,
+                taskId: task.id,
+                title: task.title,
+                completedAt: action.payload.completedAt,
+                createdAt: action.payload.completedAt,
+              });
+            }
+          }
+        });
+      },
+      prepare(payload: { ids: string[]; completed: boolean }) {
+        const completedAt = new Date().toISOString();
+        return {
+          payload: {
+            ...payload,
+            completedAt,
+            eventIds: payload.ids.map((taskId) => ({ taskId, id: nanoid() })),
+          },
+        };
+      },
     },
     bulkMove(state, action: PayloadAction<{ ids: string[]; date?: string }>) {
       action.payload.ids.forEach((id) => {
@@ -655,6 +958,8 @@ const tasksSlice = createSlice({
         refreshStreaks(state.analytics);
       }
       t.completed = false;
+      t.completedAt = undefined;
+      t.updatedAt = new Date().toISOString();
       t.undoneReason = reason;
     },
     // Pomodoro tracking
@@ -703,7 +1008,11 @@ const tasksSlice = createSlice({
       state,
       action: PayloadAction<Partial<typeof initialState.settings>>,
     ) {
-      state.settings = { ...state.settings, ...action.payload };
+      state.settings = {
+        ...state.settings,
+        ...action.payload,
+        updatedAt: new Date().toISOString(),
+      };
     },
     // Analytics
     recordCompletion(state, action: PayloadAction<string>) {
@@ -794,10 +1103,22 @@ function checkIfShouldRecur(task: Task, today: string): boolean {
 
 export const {
   setAll,
+  setTaskUpdatedAt,
+  hideTaskCompletionEvent,
   addDailyIntention,
   editDailyIntention,
   deleteDailyIntention,
   toggleDailyIntention,
+  addDayActivity,
+  editDayActivity,
+  deleteDayActivity,
+  addLeisureActivity,
+  editLeisureActivity,
+  deleteLeisureActivity,
+  addResolution,
+  editResolution,
+  toggleResolution,
+  deleteResolution,
   addTask,
   editTask,
   deleteTask,

@@ -47,6 +47,8 @@ export interface Task {
   movedToBacklog?: boolean;
   // optional completion time (e.g., "02:15 PM")
   completedTime?: string;
+  completedAt?: string;
+  updatedAt?: string;
   // optional reason for marking a task undone/cancelled
   undoneReason?: string;
 }
@@ -78,6 +80,15 @@ export interface TasksState {
   items: Task[];
   dailyIntentions: DailyIntention[];
   deletedDailyIntentionIds: string[];
+  dayActivities: DayActivity[];
+  deletedDayActivityIds: string[];
+  leisureActivities: LeisureActivity[];
+  deletedLeisureActivityIds: string[];
+  resolutions: Resolution[];
+  deletedResolutionIds: string[];
+  deletedCategoryIds: string[];
+  deletedTemplateIds: string[];
+  taskCompletionEvents: TaskCompletionEvent[];
   categories: Category[];
   templates: Task[];
   analytics: Analytics;
@@ -87,12 +98,58 @@ export interface DailyIntention {
   id: string;
   title: string;
   checkedDates: string[];
+  createdAt?: string;
+  updatedAt?: string;
+}
+export type DayActivityIcon =
+  | "sleep"
+  | "work"
+  | "exercise"
+  | "reading"
+  | "meal"
+  | "mindfulness"
+  | "other";
+export interface DayActivity {
+  id: string;
+  date: string;
+  title: string;
+  startMinute: number;
+  endMinute: number;
+  icon: DayActivityIcon;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface LeisureActivity {
+  id: string;
+  title: string;
+  description: string;
+  icon: DayActivityIcon;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface Resolution {
+  id: string;
+  title: string;
+  checkedDates: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+export interface TaskCompletionEvent {
+  id: string;
+  taskId: string;
+  title: string;
+  completedAt: string;
+  createdAt: string;
+  updatedAt?: string;
+  deletedAt?: string;
 }
 export interface Category {
   id: string;
   name: string;
   color: string;
   icon?: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 export interface Analytics {
   completionHistory: CompletionRecord[];
@@ -124,6 +181,7 @@ export interface AppSettings {
   confettiEnabled: boolean;
   emailNotifications: boolean;
   weeklyDigest: boolean;
+  updatedAt?: string;
 }
 
 export interface ProductivitySettings {
@@ -134,4 +192,5 @@ export interface ProductivitySettings {
     yellow: number;
     green: number;
   };
+  updatedAt?: string;
 }

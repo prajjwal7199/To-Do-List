@@ -35,10 +35,14 @@ import FullscreenRoundedIcon from "@mui/icons-material/FullscreenRounded";
 import FullscreenExitRoundedIcon from "@mui/icons-material/FullscreenExitRounded";
 import AppsRoundedIcon from "@mui/icons-material/AppsRounded";
 import LocalFireDepartmentRoundedIcon from "@mui/icons-material/LocalFireDepartmentRounded";
+import TimelineRoundedIcon from "@mui/icons-material/TimelineRounded";
+import EmojiEventsRoundedIcon from "@mui/icons-material/EmojiEventsRounded";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { LocalizationProvider } from "@mui/x-date-pickers/LocalizationProvider";
 import { AdapterDateFns } from "@mui/x-date-pickers/AdapterDateFns";
 import DateTaskList from "./components/DateTaskList";
+import DayTracker from "./components/DayTracker";
+import LeisureActivities from "./components/LeisureActivities";
 import Backlog from "./components/Backlog";
 import TaskBucket from "./components/TaskBucket";
 import ProductivityMeter from "./components/ProductivityMeter";
@@ -49,6 +53,7 @@ import CalendarView from "./components/CalendarView";
 import AnalyticsDashboard from "./components/AnalyticsDashboard";
 import EisenhowerMatrix from "./components/EisenhowerMatrix";
 import CategoryManager from "./components/CategoryManager";
+import Resolutions from "./components/Resolutions";
 import { format } from "date-fns";
 import { getTheme } from "./theme";
 import type { Task } from "./types";
@@ -66,6 +71,7 @@ type View =
   | "analytics"
   | "matrix"
   | "categories";
+type MyDayMode = "overview" | "tracker" | "resolutions";
 
 const navigation: {
   id: View;
@@ -346,6 +352,7 @@ export default function App() {
   const [date, setDate] = useState(() => format(new Date(), "yyyy-MM-dd"));
   const [currentTime, setCurrentTime] = useState(() => new Date());
   const [view, setView] = useState<View>("tasks");
+  const [myDayMode, setMyDayMode] = useState<MyDayMode>("overview");
   const [bucketOpen, setBucketOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -435,6 +442,7 @@ export default function App() {
 
   const selectView = (nextView: View) => {
     setView(nextView);
+    if (nextView !== "tasks") setMyDayMode("overview");
     if (nextView !== "tasks") setFocusMode(false);
   };
 
@@ -529,7 +537,12 @@ export default function App() {
     );
   }
 
-  const currentView = viewCopy[view];
+  const currentView =
+    view === "tasks" && myDayMode === "tracker"
+      ? { title: "Your day, in flow.", description: "See the shape of your day, beyond the task list." }
+      : view === "tasks" && myDayMode === "resolutions"
+        ? { title: "Promises to yourself.", description: "Build meaningful streaks, one day at a time." }
+        : viewCopy[view];
   const commandActions: CommandAction[] = [
     ...navigation.map((item) => ({
       id: `view-${item.id}`,
@@ -849,7 +862,7 @@ export default function App() {
             <Container maxWidth={false} sx={{ maxWidth: 1500, px: { xs: 2, sm: 3, lg: 5 }, py: { xs: 3, md: 4.5 } }}>
               <Box sx={{ mb: 3.5 }}>
                 <Typography variant="overline" sx={{ color: "primary.main", fontWeight: 800, letterSpacing: "0.12em" }}>
-                  {view === "tasks" ? "YOUR WORKSPACE" : navigation.find((item) => item.id === view)?.label}
+                  {view === "tasks" ? myDayMode === "overview" ? "YOUR WORKSPACE" : myDayMode === "tracker" ? "DAY TRACKER" : "RESOLUTIONS" : navigation.find((item) => item.id === view)?.label}
                 </Typography>
                 <Typography component="h1" variant="h4" sx={{ mt: 0.35, fontWeight: 750, letterSpacing: "-0.045em" }}>
                   {currentView.title}
@@ -861,7 +874,7 @@ export default function App() {
 
               <AnimatePresence mode="wait">
                 <motion.div
-                  key={view}
+                  key={`${view}-${view === "tasks" ? myDayMode : ""}`}
                   layout={!reduceMotion}
                   initial={reduceMotion ? false : { opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
@@ -876,7 +889,40 @@ export default function App() {
                     <motion.div layout={!reduceMotion} style={{ flex: 1, minWidth: 0, width: "100%" }}>
                       <Paper className="workspace-panel" elevation={0} sx={{ minWidth: 0, width: "100%", p: { xs: 2, sm: 3 }, borderRadius: 4 }}>
                         {view === "tasks" ? (
-                          <DateTaskList date={date} search={search} onDateChange={setDate} />
+                          myDayMode === "tracker" ? (
+                            <DayTracker date={date} onBack={() => setMyDayMode("overview")} />
+                          ) : myDayMode === "resolutions" ? (
+                            <Resolutions onBack={() => setMyDayMode("overview")} />
+                          ) : (
+                            <>
+                              <Box sx={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 1.25, mb: 2 }}>
+                                <Box>
+                                  <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>A little more than a to-do list</Typography>
+                                  <Typography variant="caption" color="text.secondary">Notice where your day goes, and what you want to grow.</Typography>
+                                </Box>
+                                <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
+                                  <Button
+                                    onClick={() => setMyDayMode("tracker")}
+                                    startIcon={<TimelineRoundedIcon />}
+                                    variant="outlined"
+                                    sx={{ borderRadius: 2.5, borderColor: "rgba(98,87,217,0.35)", background: "linear-gradient(110deg,rgba(98,87,217,0.08),rgba(74,157,137,0.06))" }}
+                                  >
+                                    Day tracker
+                                  </Button>
+                                  <Button
+                                    onClick={() => setMyDayMode("resolutions")}
+                                    startIcon={<EmojiEventsRoundedIcon />}
+                                    variant="outlined"
+                                    sx={{ borderRadius: 2.5, borderColor: "rgba(230,164,78,0.4)", background: "linear-gradient(110deg,rgba(230,164,78,0.10),rgba(98,87,217,0.06))" }}
+                                  >
+                                    Resolutions
+                                  </Button>
+                                </Box>
+                              </Box>
+                              <DateTaskList date={date} search={search} onDateChange={setDate} />
+                              <LeisureActivities />
+                            </>
+                          )
                         ) : view === "calendar" ? (
                           <CalendarView onDateChange={setDate} />
                         ) : view === "matrix" ? (
@@ -894,7 +940,7 @@ export default function App() {
                         )}
                       </Paper>
                     </motion.div>
-                    <Box sx={{ width: { xs: "100%", xl: 318 }, display: focusMode ? "none" : "flex", flexDirection: "column", gap: 2, position: { xl: "sticky" }, top: { xl: 92 } }}>
+                    <Box sx={{ width: { xs: "100%", xl: 318 }, display: focusMode || (view === "tasks" && myDayMode !== "overview") ? "none" : "flex", flexDirection: "column", gap: 2, position: { xl: "sticky" }, top: { xl: 92 } }}>
                       {view === "tasks" && <SummaryPanel />}
                       <Paper className="productivity-panel" elevation={0} sx={{ p: 2.5, borderRadius: 3.5 }}>
                         <ProductivityMeter date={view === "tasks" ? date : undefined} />
@@ -906,7 +952,7 @@ export default function App() {
             </Container>
           </Box>
 
-          <Tooltip title="Open your task bucket" placement="left">
+          {view === "tasks" && myDayMode === "overview" && <Tooltip title="Open your task bucket" placement="left">
             <Button
               variant="contained"
               onClick={() => setBucketOpen(true)}
@@ -926,7 +972,7 @@ export default function App() {
             >
               Task bucket
             </Button>
-          </Tooltip>
+          </Tooltip>}
           <Dialog open={bucketOpen} onClose={() => setBucketOpen(false)} fullWidth maxWidth="md" PaperProps={{ sx: { borderRadius: 4, maxHeight: "90vh" } }}>
             <DialogTitle sx={{ pb: 1, fontWeight: 750 }}>
               Your task bucket

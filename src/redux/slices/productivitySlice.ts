@@ -21,12 +21,14 @@ const productivitySlice = createSlice({
     },
     setDailyGoal(state, action: PayloadAction<number>) {
       state.dailyGoal = action.payload;
+      state.updatedAt = new Date().toISOString();
     },
     setThresholds(
       state,
       action: PayloadAction<ProductivitySettings["thresholds"]>,
     ) {
       state.thresholds = action.payload;
+      state.updatedAt = new Date().toISOString();
     },
   },
 });

@@ -14,8 +14,11 @@ Features
 - Focus mode and Pip, a five-tier progress companion with late-day time-pressure moods
 - Bulk-select and confirm deletion of visible tasks
 - Calendar, scheduling, priority matrix, analytics, history, and reusable task bucket
+- Day flow timeline with task completion markers, activity logs, idle-time estimates, and day history
+- Reusable leisure ideas with hover reminders
+- Separate New Year resolution check-ins and per-resolution streak records
 - Per-account LocalStorage recovery while Firestore syncs
-- Cross-device Firestore sync for tasks, analytics, productivity settings, and deletions
+- Cross-device Firestore sync for tasks, completion history, tracker data, leisure ideas, resolutions, categories, and deletions
 
 Quick start
 
@@ -38,6 +41,7 @@ Notes
  
 Firebase
 - This project now uses Firebase for authentication (anonymous) and Firestore for persisting tasks and productivity settings.
+- Firestore sync tracks each device’s last server snapshot and locally changed tasks, then merges in transactions so stale caches or device clock differences do not overwrite newer task edits.
 - Create a `.env` file with the following variables (or set them in your environment):
 
 ```
