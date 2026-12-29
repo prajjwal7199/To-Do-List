@@ -56,7 +56,7 @@ function getStreaks(dates: string[]) {
   const lastDate = ordered[ordered.length - 1];
   const today = getLocalDateKey();
   const current = lastDate === today || lastDate === getPreviousDateKey(today) ? run : 0;
-  return { current, best, bestStart, bestEnd, checkedToday: dates.includes(today) };
+  return { current, best, bestStart, bestEnd };
 }
 
 type Props = { onBack: () => void };
@@ -68,7 +68,8 @@ export default function Resolutions({ onBack }: Props) {
   const [draft, setDraft] = useState("");
   const [open, setOpen] = useState(false);
   const today = getLocalDateKey();
-  const checkedCount = resolutions.filter((item) => item.checkedDates.includes(today)).length;
+  const [selectedDate, setSelectedDate] = useState(today);
+  const checkedCount = resolutions.filter((item) => item.checkedDates.includes(selectedDate)).length;
   const progress = resolutions.length ? (checkedCount / resolutions.length) * 100 : 0;
   const totalCheckIns = useMemo(
     () => resolutions.reduce((total, item) => total + item.checkedDates.length, 0),
@@ -122,7 +123,7 @@ export default function Resolutions({ onBack }: Props) {
               Small promises. Real momentum.
             </Typography>
             <Typography color="text.secondary" sx={{ mt: 0.75 }}>
-              Check in on a resolution each day to build a streak that belongs to you.
+              Forgot to check in? Choose the day you completed it and keep your streak true to you.
             </Typography>
           </Box>
           <Button onClick={showAdd} variant="contained" startIcon={<AddRoundedIcon />} sx={{ borderRadius: 2.5 }}>
@@ -141,7 +142,9 @@ export default function Resolutions({ onBack }: Props) {
           }}
         />
         <Box sx={{ display: "flex", justifyContent: "space-between", gap: 1, mt: 0.75 }}>
-          <Typography variant="caption" color="text.secondary">Today’s promises</Typography>
+          <Typography variant="caption" color="text.secondary">
+            {selectedDate === today ? "Today’s promises" : "Promises kept"}
+          </Typography>
           <Typography variant="caption" sx={{ fontWeight: 750 }}>{checkedCount} of {resolutions.length}</Typography>
         </Box>
         <Box sx={{ display: "flex", gap: 1, mt: 2, flexWrap: "wrap" }}>
@@ -150,8 +153,18 @@ export default function Resolutions({ onBack }: Props) {
             <Typography sx={{ fontWeight: 850, fontVariantNumeric: "tabular-nums" }}>{totalCheckIns}</Typography>
           </Paper>
           <Paper elevation={0} sx={{ py: 0.9, px: 1.25, borderRadius: 2.5, bgcolor: "rgba(98,87,217,0.08)" }}>
-            <Typography variant="caption" color="text.secondary">Today</Typography>
-            <Typography sx={{ fontWeight: 850 }}>{format(new Date(), "EEEE, MMM d")}</Typography>
+            <Typography variant="caption" color="text.secondary">Check-in date</Typography>
+            <TextField
+              type="date"
+              size="small"
+              value={selectedDate}
+              onChange={(event) => {
+                const value = event.target.value;
+                if (value && value <= today) setSelectedDate(value);
+              }}
+              inputProps={{ max: today, "aria-label": "Resolution check-in date" }}
+              sx={{ mt: 0.5, "& .MuiInputBase-input": { py: 0.5, fontWeight: 750 } }}
+            />
           </Paper>
         </Box>
       </Paper>
@@ -160,6 +173,7 @@ export default function Resolutions({ onBack }: Props) {
         <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(2,minmax(0,1fr))" }, gap: 1.5 }}>
           {resolutions.map((resolution) => {
             const streak = getStreaks(resolution.checkedDates);
+            const checkedOnSelectedDate = resolution.checkedDates.includes(selectedDate);
             return (
               <Paper
                 key={resolution.id}
@@ -168,8 +182,8 @@ export default function Resolutions({ onBack }: Props) {
                   p: 2,
                   borderRadius: 3.5,
                   border: "1px solid",
-                  borderColor: streak.checkedToday ? "rgba(74,157,137,0.45)" : "divider",
-                  background: streak.checkedToday
+                  borderColor: checkedOnSelectedDate ? "rgba(74,157,137,0.45)" : "divider",
+                  background: checkedOnSelectedDate
                     ? "linear-gradient(145deg,rgba(74,157,137,0.09),background.paper 62%)"
                     : "background.paper",
                   transition: "transform 170ms ease, border-color 170ms ease",
@@ -200,13 +214,17 @@ export default function Resolutions({ onBack }: Props) {
                 </Box>
                 <Button
                   fullWidth
-                  onClick={() => dispatch(toggleResolution({ id: resolution.id, date: today }))}
+                  onClick={() => dispatch(toggleResolution({ id: resolution.id, date: selectedDate }))}
                   startIcon={<CheckRoundedIcon />}
-                  variant={streak.checkedToday ? "contained" : "outlined"}
-                  color={streak.checkedToday ? "success" : "primary"}
+                  variant={checkedOnSelectedDate ? "contained" : "outlined"}
+                  color={checkedOnSelectedDate ? "success" : "primary"}
                   sx={{ mt: 1.75, borderRadius: 2.5 }}
                 >
-                  {streak.checkedToday ? "Kept today’s promise" : "I showed up today"}
+                  {checkedOnSelectedDate
+                    ? selectedDate === today
+                      ? "Kept today’s promise"
+                      : "Marked for this day"
+                    : `I showed up${selectedDate === today ? " today" : ` on ${format(new Date(`${selectedDate}T12:00:00`), "MMM d")}`}`}
                 </Button>
               </Paper>
             );

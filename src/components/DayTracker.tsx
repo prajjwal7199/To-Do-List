@@ -6,9 +6,11 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  Grow,
   IconButton,
   MenuItem,
   Paper,
+  Snackbar,
   Tab,
   Tabs,
   TextField,
@@ -38,6 +40,7 @@ import {
   deleteDayActivity,
   editDayActivity,
   hideTaskCompletionEvent,
+  updateTaskCompletionEventTime,
 } from "../redux/slices/tasksSlice";
 
 const icons = {
@@ -110,6 +113,7 @@ export default function DayTracker({ date, onBack }: Props) {
   const [tab, setTab] = useState<"day" | "history">("day");
   const [selectedDate, setSelectedDate] = useState(date);
   const [editing, setEditing] = useState<DayActivity | null>(null);
+  const [editingTask, setEditingTask] = useState<TaskCompletionEvent | null>(null);
   const [draft, setDraft] = useState<Draft>({
     title: "",
     icon: "work",
@@ -117,37 +121,46 @@ export default function DayTracker({ date, onBack }: Props) {
     end: timeFromMinute(new Date().getHours() * 60 + new Date().getMinutes()),
   });
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [quickLogNotice, setQuickLogNotice] = useState("");
   const today = getLocalDate(new Date());
   const isToday = selectedDate === today;
   const dayEnd = isToday ? new Date().getHours() * 60 + new Date().getMinutes() : 1440;
   const dateActivities = activities.filter((activity) => activity.date === selectedDate);
-  const savedCompletionEvents = taskCompletionEvents.filter(
-    (event) =>
-      !event.deletedAt &&
-      getLocalDate(new Date(event.completedAt)) === selectedDate,
+  const savedCompletionEvents = useMemo(
+    () =>
+      taskCompletionEvents.filter(
+        (event) =>
+          !event.deletedAt &&
+          getLocalDate(new Date(event.completedAt)) === selectedDate,
+      ),
+    [taskCompletionEvents, selectedDate],
   );
-  const completionEvents: TaskCompletionEvent[] = [
-    ...savedCompletionEvents,
-    ...tasks
-      .filter(
-        (task) =>
-          task.completed &&
-          task.completedAt &&
-          getLocalDate(new Date(task.completedAt)) === selectedDate &&
-          !taskCompletionEvents.some(
-            (event) =>
-              event.taskId === task.id &&
-              event.completedAt === task.completedAt,
-          ),
-      )
-      .map((task) => ({
-        id: `task-${task.id}-${task.completedAt}`,
-        taskId: task.id,
-        title: task.title,
-        completedAt: task.completedAt!,
-        createdAt: task.completedAt!,
-      })),
-  ].sort((left, right) => Date.parse(left.completedAt) - Date.parse(right.completedAt));
+  const completionEvents: TaskCompletionEvent[] = useMemo(
+    () =>
+      [
+        ...savedCompletionEvents,
+        ...tasks
+          .filter(
+            (task) =>
+              task.completed &&
+              task.completedAt &&
+              getLocalDate(new Date(task.completedAt)) === selectedDate &&
+              !taskCompletionEvents.some(
+                (event) =>
+                  event.taskId === task.id &&
+                  event.completedAt === task.completedAt,
+              ),
+          )
+          .map((task) => ({
+            id: `task-${task.id}-${task.completedAt}`,
+            taskId: task.id,
+            title: task.title,
+            completedAt: task.completedAt!,
+            createdAt: task.completedAt!,
+          })),
+      ].sort((left, right) => Date.parse(left.completedAt) - Date.parse(right.completedAt)),
+    [savedCompletionEvents, tasks, taskCompletionEvents, selectedDate],
+  );
 
   const timeline = useMemo(() => {
     const ranges = mergeIntervals(
@@ -156,7 +169,20 @@ export default function DayTracker({ date, onBack }: Props) {
           start: Math.max(0, activity.startMinute),
           end: Math.min(dayEnd, activity.endMinute, 1440),
         }))
-        .filter((item) => item.end > item.start),
+        .filter((item) => item.end > item.start)
+        .concat(
+          completionEvents
+            .filter(
+              (event) =>
+                event.startMinute !== undefined &&
+                event.endMinute !== undefined,
+            )
+            .map((event) => ({
+              start: Math.max(0, event.startMinute!),
+              end: Math.min(dayEnd, event.endMinute!, 1440),
+            }))
+            .filter((item) => item.end > item.start),
+        ),
     );
     const gaps: Interval[] = [];
     let cursor = 0;
@@ -168,7 +194,7 @@ export default function DayTracker({ date, onBack }: Props) {
     const trackedMinutes = ranges.reduce((total, range) => total + range.end - range.start, 0);
     const idleMinutes = Math.max(0, dayEnd - trackedMinutes);
     return { ranges, gaps, trackedMinutes, idleMinutes, dayEnd };
-  }, [dateActivities, dayEnd]);
+  }, [dateActivities, dayEnd, completionEvents]);
 
   const historyDates = useMemo(() => {
     const dates = new Set<string>();
@@ -191,12 +217,13 @@ export default function DayTracker({ date, onBack }: Props) {
     return Array.from(dates).sort((left, right) => right.localeCompare(left)).slice(0, 45);
   }, [activities, taskCompletionEvents, tasks]);
 
-  function openAdd(preset?: (typeof presets)[number]) {
+  function openAdd() {
     const endMinute = new Date().getHours() * 60 + new Date().getMinutes();
     setEditing(null);
+    setEditingTask(null);
     setDraft({
-      title: preset?.title ?? "",
-      icon: preset?.icon ?? "other",
+      title: "",
+      icon: "other",
       start: timeFromMinute(Math.max(0, endMinute - 30)),
       end: timeFromMinute(endMinute),
     });
@@ -205,6 +232,7 @@ export default function DayTracker({ date, onBack }: Props) {
 
   function openEdit(activity: DayActivity) {
     setEditing(activity);
+    setEditingTask(null);
     setDraft({
       title: activity.title,
       icon: activity.icon,
@@ -214,13 +242,55 @@ export default function DayTracker({ date, onBack }: Props) {
     setDialogOpen(true);
   }
 
+  function openEditTask(event: TaskCompletionEvent) {
+    const completedMinute =
+      new Date(event.completedAt).getHours() * 60 +
+      new Date(event.completedAt).getMinutes();
+    setEditing(null);
+    setEditingTask(event);
+    setDraft({
+      title: event.title,
+      icon: "work",
+      start: timeFromMinute(
+        event.startMinute ?? Math.max(0, completedMinute - 30),
+      ),
+      end: timeFromMinute(event.endMinute ?? completedMinute),
+    });
+    setDialogOpen(true);
+  }
+
+  function quickLog(preset: (typeof presets)[number]) {
+    const endMinute = new Date().getHours() * 60 + new Date().getMinutes();
+    const startMinute = Math.max(0, endMinute - 30);
+    dispatch(
+      addDayActivity({
+        date: selectedDate,
+        title: preset.title,
+        icon: preset.icon,
+        startMinute,
+        endMinute,
+      }),
+    );
+    setQuickLogNotice(
+      `${preset.title} · ${timeLabel(startMinute)}–${timeLabel(endMinute)}`,
+    );
+  }
+
   function saveActivity() {
     const title = draft.title.trim();
     if (!title || !draft.start || !draft.end) return;
     const startMinute = minuteFromTime(draft.start);
     let endMinute = minuteFromTime(draft.end);
     if (endMinute <= startMinute) endMinute += 1440;
-    if (editing) {
+    if (editingTask) {
+      dispatch(
+        updateTaskCompletionEventTime({
+          ...editingTask,
+          startMinute,
+          endMinute,
+        }),
+      );
+    } else if (editing) {
       dispatch(
         editDayActivity({
           id: editing.id,
@@ -243,7 +313,11 @@ export default function DayTracker({ date, onBack }: Props) {
 
   const markerTasks = completionEvents.map((event) => ({
     event,
-    minute: new Date(event.completedAt).getHours() * 60 + new Date(event.completedAt).getMinutes(),
+    minute:
+      event.startMinute ??
+      new Date(event.completedAt).getHours() * 60 +
+        new Date(event.completedAt).getMinutes(),
+    endMinute: event.endMinute,
   }));
   const totalTaskEvents = markerTasks.length;
   const totalHours = Math.floor(timeline.trackedMinutes / 60);
@@ -438,26 +512,32 @@ export default function DayTracker({ date, onBack }: Props) {
                 <Box sx={{ display: "grid", gridTemplateColumns: "68px 1fr", gap: 1, alignItems: "center" }}>
                   <Typography variant="caption" color="text.secondary">Task wins</Typography>
                   <Box sx={{ height: 20, position: "relative", borderRadius: 2, bgcolor: "action.hover" }}>
-                    {markerTasks.map(({ event, minute }) => (
-                      <Box
-                        key={event.id}
-                        title={`${timeLabel(minute)} · ${event.title}`}
-                        aria-label={`Completed ${event.title} at ${timeLabel(minute)}`}
-                        sx={{
-                          position: "absolute",
-                          left: `${(minute / 1440) * 100}%`,
-                          top: 3,
-                          width: 14,
-                          height: 14,
-                          transform: "translateX(-50%)",
-                          borderRadius: "50%",
-                          bgcolor: "primary.main",
-                          border: "2px solid",
-                          borderColor: "background.paper",
-                          boxShadow: "0 0 0 2px rgba(98,87,217,0.2)",
-                        }}
-                      />
-                    ))}
+                    {markerTasks.map(({ event, minute, endMinute }) => {
+                      const hasRange = endMinute !== undefined && endMinute > minute;
+                      const rangeEnd = Math.min(endMinute ?? minute, 1440);
+                      return (
+                        <Box
+                          key={event.id}
+                          title={`${timeLabel(minute)}${hasRange ? `–${timeLabel(endMinute!)}` : ""} · ${event.title}`}
+                          aria-label={`Completed ${event.title}${hasRange ? `, tracked from ${timeLabel(minute)} to ${timeLabel(endMinute!)}` : ` at ${timeLabel(minute)}`}`}
+                          sx={{
+                            position: "absolute",
+                            left: `${(minute / 1440) * 100}%`,
+                            top: hasRange ? 5 : 3,
+                            width: hasRange
+                              ? `${Math.max(0.5, ((rangeEnd - minute) / 1440) * 100)}%`
+                              : 14,
+                            height: hasRange ? 10 : 14,
+                            transform: hasRange ? "none" : "translateX(-50%)",
+                            borderRadius: 99,
+                            bgcolor: "primary.main",
+                            border: "2px solid",
+                            borderColor: "background.paper",
+                            boxShadow: "0 0 0 2px rgba(98,87,217,0.2)",
+                          }}
+                        />
+                      );
+                    })}
                   </Box>
                 </Box>
               </Box>
@@ -484,22 +564,25 @@ export default function DayTracker({ date, onBack }: Props) {
             <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 1, mb: 1.25 }}>
               <Box>
                 <Typography variant="subtitle1" sx={{ fontWeight: 800 }}>What filled your day</Typography>
-                <Typography variant="caption" color="text.secondary">Add a task or activity to any time, past or future.</Typography>
+                <Typography variant="caption" color="text.secondary">Tap a preset to quick-log a 30-minute block, or customize the time.</Typography>
               </Box>
               <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.5 }}>
                 {presets.slice(0, 5).map((preset) => {
                   const Icon = icons[preset.icon];
                   return (
-                    <Button key={preset.icon} size="small" onClick={() => openAdd(preset)} startIcon={<Icon sx={{ fontSize: 17 }} />} sx={{ minWidth: 0 }}>
+                    <Button key={preset.icon} size="small" onClick={() => quickLog(preset)} startIcon={<Icon sx={{ fontSize: 17 }} />} sx={{ minWidth: 0 }}>
                       {preset.title}
                     </Button>
                   );
                 })}
+                <Button size="small" onClick={() => openAdd()} startIcon={<AddRoundedIcon sx={{ fontSize: 17 }} />} sx={{ minWidth: 0 }}>
+                  Custom
+                </Button>
               </Box>
             </Box>
             {dateActivities.length || markerTasks.length ? (
               <Box sx={{ display: "grid", gap: 0.75 }}>
-                {[...dateActivities.map((activity) => ({ type: "activity" as const, activity, minute: activity.startMinute })), ...markerTasks.map(({ event, minute }) => ({ type: "task" as const, event, minute }))]
+                {[...dateActivities.map((activity) => ({ type: "activity" as const, activity, minute: activity.startMinute })), ...markerTasks.map(({ event, minute, endMinute }) => ({ type: "task" as const, event, minute, endMinute }))]
                   .sort((left, right) => left.minute - right.minute)
                   .map((entry) => {
                     if (entry.type === "activity") {
@@ -521,8 +604,20 @@ export default function DayTracker({ date, onBack }: Props) {
                         <Box sx={{ display: "grid", placeItems: "center", width: 34, height: 34, borderRadius: 2, color: "primary.main", bgcolor: "background.paper" }}><WorkRoundedIcon fontSize="small" /></Box>
                         <Box sx={{ flex: 1, minWidth: 0 }}>
                           <Typography variant="body2" sx={{ fontWeight: 750, overflowWrap: "anywhere" }}>{entry.event.title}</Typography>
-                          <Typography variant="caption" color="text.secondary">Task completed · {timeLabel(entry.minute)}</Typography>
+                          <Typography variant="caption" color="text.secondary">
+                            {entry.endMinute !== undefined ? "Task time" : "Task completed"}
+                            {" · "}{timeLabel(entry.minute)}
+                            {entry.endMinute !== undefined && `–${timeLabel(entry.endMinute)}`}
+                            {entry.endMinute !== undefined && entry.endMinute >= 1440 ? " +1 day" : ""}
+                          </Typography>
                         </Box>
+                        <IconButton
+                          aria-label={`Edit time range for ${entry.event.title}`}
+                          size="small"
+                          onClick={() => openEditTask(entry.event)}
+                        >
+                          <EditRoundedIcon fontSize="small" />
+                        </IconButton>
                         <IconButton
                           aria-label={`Remove ${entry.event.title} from tracker`}
                           size="small"
@@ -545,29 +640,44 @@ export default function DayTracker({ date, onBack }: Props) {
         </>
       )}
 
-      <Dialog open={dialogOpen} onClose={() => setDialogOpen(false)} fullWidth maxWidth="xs">
-        <DialogTitle sx={{ fontWeight: 800 }}>{editing ? "Edit time log" : "Add to your timeline"}</DialogTitle>
+      <Dialog
+        open={dialogOpen}
+        onClose={() => setDialogOpen(false)}
+        TransitionComponent={Grow}
+        transitionDuration={180}
+        fullWidth
+        maxWidth="xs"
+      >
+        <DialogTitle sx={{ fontWeight: 800 }}>
+          {editingTask ? "Edit task time" : editing ? "Edit time log" : "Add to your timeline"}
+        </DialogTitle>
         <DialogContent sx={{ display: "grid", gap: 2, pt: "12px !important" }}>
-          <TextField
-            autoFocus
-            fullWidth
-            label="What were you doing?"
-            value={draft.title}
-            onChange={(event) => setDraft({ ...draft, title: event.target.value })}
-            inputProps={{ maxLength: 100 }}
-          />
-          <TextField
-            select
-            fullWidth
-            label="Activity"
-            value={draft.icon}
-            onChange={(event) => setDraft({ ...draft, icon: event.target.value as DayActivityIcon })}
-          >
-            {presets.map((preset) => {
-              const Icon = icons[preset.icon];
-              return <MenuItem key={preset.icon} value={preset.icon}><Box sx={{ display: "flex", alignItems: "center", gap: 1 }}><Icon fontSize="small" />{preset.title}</Box></MenuItem>;
-            })}
-          </TextField>
+          {editingTask ? (
+            <Typography color="text.secondary">{editingTask.title}</Typography>
+          ) : (
+            <>
+              <TextField
+                autoFocus
+                fullWidth
+                label="What were you doing?"
+                value={draft.title}
+                onChange={(event) => setDraft({ ...draft, title: event.target.value })}
+                inputProps={{ maxLength: 100 }}
+              />
+              <TextField
+                select
+                fullWidth
+                label="Activity"
+                value={draft.icon}
+                onChange={(event) => setDraft({ ...draft, icon: event.target.value as DayActivityIcon })}
+              >
+                {presets.map((preset) => {
+                  const Icon = icons[preset.icon];
+                  return <MenuItem key={preset.icon} value={preset.icon}><Box sx={{ display: "flex", alignItems: "center", gap: 1 }}><Icon fontSize="small" />{preset.title}</Box></MenuItem>;
+                })}
+              </TextField>
+            </>
+          )}
           <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 1 }}>
             <TextField label="Start" type="time" value={draft.start} onChange={(event) => setDraft({ ...draft, start: event.target.value })} InputLabelProps={{ shrink: true }} />
             <TextField label="End" type="time" value={draft.end} onChange={(event) => setDraft({ ...draft, end: event.target.value })} InputLabelProps={{ shrink: true }} />
@@ -578,11 +688,19 @@ export default function DayTracker({ date, onBack }: Props) {
         </DialogContent>
         <DialogActions sx={{ p: 2.5, pt: 1 }}>
           <Button onClick={() => setDialogOpen(false)}>Cancel</Button>
-          <Button onClick={saveActivity} variant="contained" disabled={!draft.title.trim() || !draft.start || !draft.end}>
-            {editing ? "Save log" : "Add to timeline"}
+          <Button onClick={saveActivity} variant="contained" disabled={(!editingTask && !draft.title.trim()) || !draft.start || !draft.end}>
+            {editingTask ? "Save task time" : editing ? "Save log" : "Add to timeline"}
           </Button>
         </DialogActions>
       </Dialog>
+      <Snackbar
+        open={Boolean(quickLogNotice)}
+        autoHideDuration={2200}
+        onClose={() => setQuickLogNotice("")}
+        message={quickLogNotice}
+        TransitionComponent={Grow}
+        anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
+      />
     </Box>
   );
 }

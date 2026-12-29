@@ -389,6 +389,39 @@ const tasksSlice = createSlice({
         });
       }
     },
+    updateTaskCompletionEventTime(
+      state,
+      action: PayloadAction<
+        TaskCompletionEvent & {
+          startMinute: number;
+          endMinute: number;
+        }
+      >,
+    ) {
+      const event = state.taskCompletionEvents.find(
+        (item) => item.id === action.payload.id,
+      );
+      if (event?.deletedAt || action.payload.deletedAt) return;
+      const previousTimestamp = Date.parse(
+        event?.updatedAt || event?.createdAt || action.payload.createdAt,
+      );
+      const updatedAt = new Date(
+        Math.max(
+          Date.now(),
+          Number.isFinite(previousTimestamp) ? previousTimestamp + 1 : Date.now(),
+        ),
+      ).toISOString();
+      if (event) {
+        event.startMinute = action.payload.startMinute;
+        event.endMinute = action.payload.endMinute;
+        event.updatedAt = updatedAt;
+      } else {
+        state.taskCompletionEvents.push({
+          ...action.payload,
+          updatedAt,
+        });
+      }
+    },
     addTask: {
       reducer(state, action: PayloadAction<Task>) {
         state.items.push(action.payload);
@@ -1105,6 +1138,7 @@ export const {
   setAll,
   setTaskUpdatedAt,
   hideTaskCompletionEvent,
+  updateTaskCompletionEventTime,
   addDailyIntention,
   editDailyIntention,
   deleteDailyIntention,

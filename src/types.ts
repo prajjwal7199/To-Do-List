@@ -142,6 +142,8 @@ export interface TaskCompletionEvent {
   createdAt: string;
   updatedAt?: string;
   deletedAt?: string;
+  startMinute?: number;
+  endMinute?: number;
 }
 export interface Category {
   id: string;

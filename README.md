@@ -14,9 +14,9 @@ Features
 - Focus mode and Pip, a five-tier progress companion with late-day time-pressure moods
 - Bulk-select and confirm deletion of visible tasks
 - Calendar, scheduling, priority matrix, analytics, history, and reusable task bucket
-- Day flow timeline with task completion markers, activity logs, idle-time estimates, and day history
+- Day flow timeline with editable task time ranges, one-tap activity logs, idle-time estimates, and day history
 - Reusable leisure ideas with hover reminders
-- Separate New Year resolution check-ins and per-resolution streak records
+- Separate New Year resolution check-ins, backdated check-ins, and per-resolution streak records
 - Per-account LocalStorage recovery while Firestore syncs
 - Cross-device Firestore sync for tasks, completion history, tracker data, leisure ideas, resolutions, categories, and deletions
 
